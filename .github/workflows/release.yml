@@ -62,6 +62,9 @@ jobs:
           Compress-Archive -Path publish/app/* -DestinationPath RouteFit-Portable-x64.zip -Force
           (Get-FileHash $out -Algorithm SHA256).Hash.ToLower() + "  RouteFit-Setup-x64.exe" | Out-File -Encoding ascii SHA256SUMS.txt
           Get-Content SHA256SUMS.txt
+      - name: List artifacts
+        shell: pwsh
+        run: Get-ChildItem -File | Where-Object { $_.Name -match '\.(exe|zip|txt)$' } | ForEach-Object { Write-Host "$($_.Name) $($_.Length)" }
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
@@ -70,6 +73,6 @@ jobs:
           generate_release_notes: true
           fail_on_unmatched_files: false
           files: |
-            RouteFit-Setup-x64.exe
-            RouteFit-Portable-x64.zip
-            SHA256SUMS.txt
+            ${{ github.workspace }}/RouteFit-Setup-x64.exe
+            ${{ github.workspace }}/RouteFit-Portable-x64.zip
+            ${{ github.workspace }}/SHA256SUMS.txt
