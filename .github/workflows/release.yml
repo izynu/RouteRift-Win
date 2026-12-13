@@ -39,25 +39,28 @@ jobs:
         env:
           NSISDIR: ${{ env.NSIS_HOME }}
         run: |
-          $ErrorActionPreference = "Stop"
-          $ver = "${{ github.event.inputs.tag || github.ref_name }}".TrimStart('v')
-          $exe = Join-Path $env:NSIS_HOME "makensis.exe"
-          Write-Host "exe=$exe NSISDIR=$env:NSISDIR"
-          $pub = (Get-Location).Path -replace '/','\\'
-          $out = Join-Path (Get-Location).Path "RouteFit-Setup-x64.exe"
-          $sepArg = '-DSEP=\'
-          $args = @("-DPUBLISH=$pub", $sepArg, "-DOUTFILE=$out", "-DVERSION=$ver", "-NSISDIR=$env:NSIS_HOME", "installer/routefit.nsi")
-          Write-Host "args: $($args -join ' ')"
-          $p = Start-Process -FilePath $exe -ArgumentList $args -NoNewWindow -Wait -PassThru
-          Write-Host "makensis exit=$($p.ExitCode)"
-          if ($p.ExitCode -ne 0) { throw "makensis failed $($p.ExitCode)" }
-          if (-not (Test-Path RouteFit-Setup-x64.exe)) { throw "installer not produced" }
-          Compress-Archive -Path publish/app/* -DestinationPath RouteFit-Portable-x64.zip -Force
-          $h1 = (Get-FileHash RouteFit-Setup-x64.exe -Algorithm SHA256).Hash.ToLower()
-          $h2 = (Get-FileHash RouteFit-Portable-x64.zip -Algorithm SHA256).Hash.ToLower()
-          "RouteFit-Setup-x64.exe  $h1" | Out-File -Encoding ascii SHA256SUMS.txt
-          "RouteFit-Portable-x64.zip  $h2" | Out-File -Append -Encoding ascii SHA256SUMS.txt
-          Get-Content SHA256SUMS.txt
+          $ErrorActionPreference = "Continue"
+          try {
+            $ver = "${{ github.event.inputs.tag || github.ref_name }}".TrimStart('v')
+            Write-Host "NSIS_HOME=$env:NSIS_HOME NSISDIR=$env:NSISDIR"
+            if (-not (Test-Path $env:NSIS_HOME)) { throw "NSIS_HOME missing: '$($env:NSIS_HOME)'" }
+            Get-ChildItem $env:NSIS_HOME | Select-Object -First 10 Name | ForEach-Object { Write-Host "nsis: $($_.Name)" }
+            $exe = Join-Path $env:NSIS_HOME "makensis.exe"
+            if (-not (Test-Path $exe)) { throw "makensis.exe not at $exe" }
+            $pub = (Get-Location).Path -replace '/','\'
+            $out = Join-Path (Get-Location).Path "RouteFit-Setup-x64.exe"
+            $log = & $exe "-DPUBLISH=$pub" '-DSEP=\' "-DOUTFILE=$out" "-DVERSION=$ver" "-NSISDIR=$env:NSIS_HOME" "installer/routefit.nsi" 2>&1
+            $rc = $LASTEXITCODE
+            $log | ForEach-Object { Write-Host $_ }
+            if ($rc -ne 0) { throw "makensis returned $rc :: $($log | Select-Object -Last 5 | Out-String)" }
+            if (-not (Test-Path $out)) { throw "installer not produced at $out" }
+            Compress-Archive -Path publish/app/* -DestinationPath RouteFit-Portable-x64.zip -Force
+            (Get-FileHash $out -Algorithm SHA256).Hash.ToLower() + "  RouteFit-Setup-x64.exe" | Out-File -Encoding ascii SHA256SUMS.txt
+            Get-Content SHA256SUMS.txt
+          } catch {
+            Write-Error "BUILD-INSTALLER-ERROR: $($_.Exception.Message)"
+            exit 1
+          }
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
