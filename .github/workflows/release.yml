@@ -31,10 +31,15 @@ jobs:
       - name: Install NSIS
         shell: pwsh
         run: |
-          choco install nsis -y --no-progress
-          $nsis = Get-ChildItem "C:\Program Files (x86)\NSIS","C:\Program Files\NSIS" -Filter makensis.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($nsis) { Split-Path $nsis.FullName | Out-File -Append -Encoding utf8 $env:GITHUB_PATH; Write-Host "NSIS at $($nsis.FullName)" }
-          else { throw "NSIS not installed" }
+          $url = "https://downloads.sourceforge.net/project/nsis/NSIS%203/3.10/nsis-3.10.zip"
+          $zip = "$env:RUNNER_TEMP\nsis.zip"
+          Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing
+          Expand-Archive -Path $zip -DestinationPath "$env:RUNNER_TEMP\nsis" -Force
+          $mkexe = Get-ChildItem "$env:RUNNER_TEMP\nsis" -Recurse -Filter makensis.exe | Select-Object -First 1
+          $mk = $mkexe.DirectoryName
+          Write-Host "NSIS dir: $mk"
+          $mk | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          "NSISDIR=$mk" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
       - name: Show publish contents
         shell: pwsh
         run: |
@@ -46,8 +51,7 @@ jobs:
         run: |
           $ver = "${{ github.event.inputs.tag || github.ref_name }}".TrimStart('v')
           $exe = (Get-Command makensis -ErrorAction SilentlyContinue).Source
-          if (-not $exe) { $exe = (Get-ChildItem "C:\Program Files*\NSIS\makensis.exe" -ErrorAction SilentlyContinue | Select-Object -First 1).FullName }
-          if (-not $exe) { throw "makensis missing" }
+          if (-not $exe) { throw "makensis not on PATH" }
           Write-Host "makensis=$exe"
           $pub = (Get-Location).Path -replace '\\','/'
           & $exe "-DPUBLISH=$pub" "-DVERSION=$ver" installer/routefit.nsi
