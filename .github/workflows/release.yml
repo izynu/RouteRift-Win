@@ -43,12 +43,11 @@ jobs:
           $ver = "${{ github.event.inputs.tag || github.ref_name }}".TrimStart('v')
           if (-not (Test-Path $env:NSIS_HOME)) { Write-Host "::error::NSIS_HOME missing"; exit 1 }
           $exe = Join-Path $env:NSIS_HOME "makensis.exe"
-          $pub = (Get-Location).Path
+          $pub = ((Get-Location).Path -replace '\\','/')
           $out = Join-Path $pub "RouteFit-Setup-x64.exe"
           # NSIS requires every /D<define> BEFORE the script path, in order.
           $argList = @(
             "/DPUBLISH=$pub",
-            "/DSEP=\",
             "/DOUTFILE=$out",
             "/DVERSION=$ver",
             "installer/routefit.nsi"
@@ -57,7 +56,11 @@ jobs:
           $log = & $exe @argList 2>&1
           $rc = $LASTEXITCODE
           $log | ForEach-Object { Write-Host $_ }
-          if ($rc -ne 0) { Write-Host "::error::makensis rc=$rc"; exit 1 }
+          if ($rc -ne 0) {
+            $tail = ($log | Select-Object -Last 8) -join ' | '
+            Write-Host "::error title=makensis-output::rc=$rc :: $tail"
+            exit 1
+          }
           if (-not (Test-Path $out)) { Write-Host "::error::installer not produced"; exit 1 }
           Compress-Archive -Path publish/app/* -DestinationPath RouteFit-Portable-x64.zip -Force
           (Get-FileHash $out -Algorithm SHA256).Hash.ToLower() + "  RouteFit-Setup-x64.exe" | Out-File -Encoding ascii SHA256SUMS.txt
