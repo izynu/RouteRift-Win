@@ -50,7 +50,8 @@ jobs:
           $exe = if ($makensis -is [System.Management.Automation.ApplicationInfo]) { $makensis.Source } else { $makensis.FullName }
           if (-not $exe) { throw "makensis not found" }
           $pub = (Resolve-Path publish).Path -replace '\\','/'
-          & $exe "-DPUBLISH=$pub" "-DVERSION=1.0.0" installer/routefit.nsi
+          $ver = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
+          & $exe "-DPUBLISH=$pub" "-DVERSION=$ver" installer/routefit.nsi
           if ($LASTEXITCODE -ne 0) { throw "makensis failed with $LASTEXITCODE" }
           Copy-Item installer/RouteFit-Setup-x64.exe RouteFit-Setup-x64.exe
           Get-FileHash RouteFit-Setup-x64.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  RouteFit-Setup-x64.exe" } | Out-File -Encoding ascii SHA256SUMS.txt
