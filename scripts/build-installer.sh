@@ -15,7 +15,13 @@ dotnet publish src/RouteFit.Service -c Release -r win-x64 --self-contained false
 dotnet publish src/RouteFit.Cli     -c Release -r win-x64 --self-contained false -o publish/cli     -nologo -v q
 
 echo "Building installer with NSIS…"
-makensis -DPUBLISH="$ROOT/publish" -DVERSION="$VERSION" installer/routefit.nsi
+# On Windows (Git Bash), makensis is a native exe and needs a native path, not /d/...
+PUB="$ROOT/publish"
+if command -v cygpath >/dev/null 2>&1; then
+  PUB="$(cygpath -m "$ROOT/publish")"
+fi
+MAKENSIS="$(command -v makensis || echo makensis)"
+makensis -DPUBLISH="$PUB" -DVERSION="$VERSION" installer/routefit.nsi
 
 cp installer/RouteFit-Setup-x64.exe ./RouteFit-Setup-x64.exe
 sha256sum RouteFit-Setup-x64.exe > SHA256SUMS.txt

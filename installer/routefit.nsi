@@ -10,6 +10,7 @@
 !ifndef PUBLISH
   !define PUBLISH "publish"
 !endif
+; PUBLISH must be an absolute path (CI and build script pass one)
 
 Unicode true
 Name "RouteFit"
