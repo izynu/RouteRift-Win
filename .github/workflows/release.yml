@@ -64,15 +64,20 @@ jobs:
           Get-Content SHA256SUMS.txt
       - name: List artifacts
         shell: pwsh
-        run: Get-ChildItem -File | Where-Object { $_.Name -match '\.(exe|zip|txt)$' } | ForEach-Object { Write-Host "$($_.Name) $($_.Length)" }
-      - name: Publish release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
-          name: RouteFit ${{ github.event.inputs.tag || github.ref_name }}
-          generate_release_notes: true
-          fail_on_unmatched_files: false
-          files: |
-            ${{ github.workspace }}/RouteFit-Setup-x64.exe
-            ${{ github.workspace }}/RouteFit-Portable-x64.zip
-            ${{ github.workspace }}/SHA256SUMS.txt
+        run: |
+          Write-Host "workspace=$env:GITHUB_WORKSPACE"
+          Get-ChildItem -File | Where-Object { $_.Name -match '\.(exe|zip|txt)$' } | ForEach-Object { Write-Host "$($_.Name) $($_.Length)" }
+          if (-not (Test-Path "RouteFit-Setup-x64.exe")) { Write-Host "::error::installer missing at workspace root"; exit 1 }
+      - name: Create or update release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${{ github.event.inputs.tag || github.ref_name }}"
+          if gh release view "$tag" --repo izynu/RouteRift-Win >/dev/null 2>&1; then
+            gh release upload "$tag" RouteFit-Setup-x64.exe RouteFit-Portable-x64.zip SHA256SUMS.txt --repo izynu/RouteRift-Win --clobber
+          else
+            gh release create "$tag" RouteFit-Setup-x64.exe RouteFit-Portable-x64.zip SHA256SUMS.txt --repo izynu/RouteRift-Win --title "RouteFit $tag" --generate-notes
+          fi
+          gh release view "$tag" --repo izynu/RouteRift-Win --json assets --jq '.assets[].name'
