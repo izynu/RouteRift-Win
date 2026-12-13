@@ -44,11 +44,11 @@ FunctionEnd
 Section "RouteFit Application" SecApp
   SectionIn RO
   SetOutPath "$INSTDIR"
-  File /r "${PUBLISH}/app/*.*"
+  File /r "${PUBLISH}/app/*"
   SetOutPath "$INSTDIR\service"
-  File /r "${PUBLISH}/service/*.*"
+  File /r "${PUBLISH}/service/*"
   SetOutPath "$INSTDIR\cli"
-  File /r "${PUBLISH}/cli/*.*"
+  File /r "${PUBLISH}/cli/*"
 
   WriteRegStr HKLM "Software\RouteFit" "InstallDir" "$INSTDIR"
   WriteRegStr HKLM "Software\RouteFit" "Version" "${VERSION}"

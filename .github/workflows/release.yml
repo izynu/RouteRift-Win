@@ -55,11 +55,19 @@ jobs:
           $exe = "${{ steps.nsis.outputs.exe }}"
           $ver = "${{ github.event.inputs.tag || github.ref_name }}".TrimStart('v')
           $pub = (Resolve-Path publish).Path -replace '\\','/'
-          & $exe "-DPUBLISH=$pub" "-DVERSION=$ver" installer/routefit.nsi
-          if ($LASTEXITCODE -ne 0) { throw "makensis failed with $LASTEXITCODE" }
+          Write-Host "PUBLISH=$pub"
+          Get-ChildItem "$pub/app" | Select-Object -First 5 Name
+          & $exe "-DPUBLISH=$pub" "-DVERSION=$ver" installer/routefit.nsi 2>&1 | Tee-Object -FilePath makensis.log
+          if ($LASTEXITCODE -ne 0) { Get-Content makensis.log; throw "makensis failed with $LASTEXITCODE" }
           Copy-Item installer/RouteFit-Setup-x64.exe RouteFit-Setup-x64.exe
           Compress-Archive -Path publish/app/* -DestinationPath RouteFit-Portable-x64.zip -Force
           Get-FileHash RouteFit-Setup-x64.exe,RouteFit-Portable-x64.zip -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Out-File -Encoding ascii SHA256SUMS.txt
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nsisi-log
+          path: makensis.log
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
