@@ -1,0 +1,18 @@
+# Build output
+bin/
+obj/
+dist/
+publish/
+*.user
+# Rider/VS
+.idea/
+.vs/
+*.suo
+# Test artifacts
+TestResults/
+coverage*.xml
+# OS
+.DS_Store
+Thumbs.db
+# Local SDK installs
+.dotnet/
