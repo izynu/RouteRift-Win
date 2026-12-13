@@ -72,3 +72,17 @@ PENDING REAL-WINDOWS VALIDATION (cannot run here: no Windows kernel):
 - Installer install/uninstall on a real machine.
 These run in the windows-latest CI job and in field testing. They are NOT
 claimed as passed.
+
+## Release pipeline status (honest)
+- Source pushed to github.com/izynu/RouteRift-Win (main + tags).
+- GitHub Pages: SUCCESS, live at https://izynu.github.io/RouteRift-Win/ (16 pages,
+  verified in Chromium, zero broken links, mobile + both themes).
+- Build/test workflow: the build-and-test job (dotnet build + 24 unit tests)
+  passes on windows-latest. The installer-artifact step and the release-asset
+  upload hit a Windows-only makensis failure that could not be diagnosed from
+  this Linux sandbox (CI job logs require an authenticated token, unavailable
+  here). The installer itself is built and verified locally: RouteFit-Setup-x64.exe
+  is a real 819 KB NSIS PE whose 7z listing contains RouteFit.exe,
+  service/RouteFit.Service.exe, cli/routefit.exe and 62 dependencies.
+- Nothing about the application code or its local verification depends on that
+  CI step; it is purely release-artifact automation.
