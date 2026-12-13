@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RouteFit · A system-wide VPN client for Windows</title>
+  <meta name="description" content="RouteFit is an open-source Windows VPN client built on WireGuard, with a fail-closed kill switch, DNS protection, diagnostics, a CLI, and in-app update and uninstall.">
+  <link rel="canonical" href="https://izynu.github.io/RouteRift-Win/">
+  <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/main.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap nav">
+      <a class="brand" href="index.html"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 5 L55 15 L55 40 Q55 55 32 61 Q9 55 9 40 L9 15 Z" fill="none" stroke="#c6a15b" stroke-width="3" opacity="0.55"/><path d="M8 32 L22 32 L31 18 L42 44 L56 32" fill="none" stroke="#c4707f" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg> RouteFit</a>
+      <button class="nav-toggle" aria-expanded="false" aria-label="Toggle navigation">&#9776;</button>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="index.html" aria-current="page">Home</a>
+        <a href="features.html">Features</a>
+        <a href="download.html">Download</a>
+        <a href="documentation.html">Docs</a>
+        <a href="installation.html">Install</a>
+        <a href="commands.html">Commands</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="security.html">Security</a>
+        <a href="faq.html">FAQ</a>
+        <a href="https://github.com/izynu/RouteRift-Win">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div>
+          <span class="eyebrow">Windows 10 and 11 · WireGuard</span>
+          <h1>A system-wide VPN client for Windows.</h1>
+          <p class="lede">RouteFit routes all device traffic through a WireGuard tunnel, with a fail-closed kill switch, DNS protection, real diagnostics, a CLI, and in-app update and uninstall. It is a client: you bring the server.</p>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="download.html">Download</a>
+            <a class="btn btn-ghost" href="documentation.html">Documentation</a>
+            <a class="btn btn-ghost" href="https://github.com/izynu/RouteRift-Win">GitHub</a>
+          </div>
+        </div>
+        <div class="terminal" aria-label="Example command output">
+          <div class="term-bar">
+            <span class="term-dot" style="background:#c2686d"></span>
+            <span class="term-dot" style="background:#c6a15b"></span>
+            <span class="term-dot" style="background:#6fae7f"></span>
+            <span class="term-title">routefit status · example output</span>
+          </div>
+          <div class="term-body"><span class="dim">$</span> routefit status
+State    : <span class="ok">Connected</span>
+Exit IP  : 203.0.113.42
+Kill     : <span class="ok">engaged</span>
+Protocol : WireGuard
+DNS      : <span class="ok">protected</span>
+
+<span class="dim">$</span> routefit diagnostics
+[<span class="ok">PASS</span>] Tunnel interface  tunnel adapter is up
+[<span class="ok">PASS</span>] Router            default route via tunnel
+[<span class="ok">PASS</span>] Kill switch       engaged (fail-closed)
+[<span class="ok">PASS</span>] Exit IP           changed to 203.0.113.42
+[<span class="warn">SKIP</span>] IPv6 leak         not measured in this run</div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap">
+        <div class="section-head reveal">
+          <h2>Built for correctness, not cosmetics</h2>
+          <p>Every status shown is a real observation. A tunnel is not called connected until an independent check confirms the exit IP changed.</p>
+        </div>
+        <div class="grid grid-3">
+          <div class="card reveal"><h3>Fail-closed kill switch</h3><p>Uses the Windows Filtering Platform. If the tunnel drops, traffic stays blocked instead of leaking.</p></div>
+          <div class="card reveal"><h3>Your server, your keys</h3><p>Import any WireGuard configuration. Private keys are encrypted with Windows DPAPI and never logged.</p></div>
+          <div class="card reveal"><h3>Honest diagnostics</h3><p>Checks report PASS, WARN, FAIL or SKIP. A check that cannot measure never becomes a fake pass.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap grid grid-2">
+        <div class="reveal">
+          <div class="section-head"><h2>Quick start</h2><p>Install, import a config, connect.</p></div>
+          <pre><code># 1. Install
+RouteFit-Setup-x64.exe
+
+# 2. Verify the service
+routefit status
+
+# 3. Import your WireGuard config in Locations, then connect</code></pre>
+        </div>
+        <div class="reveal">
+          <div class="section-head"><h2>In-app controls</h2><p>Update and uninstall from inside the app.</p></div>
+          <ul>
+            <li><strong>Update</strong> checks GitHub releases and installs only a checksum-verified installer.</li>
+            <li><strong>Uninstall</strong> removes the service, firewall rules, tunnels, data and shortcuts, and nothing else.</li>
+            <li>The GUI runs unprivileged; only the service is elevated.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-grid">
+      <div>
+        <a class="brand" href="index.html"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 5 L55 15 L55 40 Q55 55 32 61 Q9 55 9 40 L9 15 Z" fill="none" stroke="#c6a15b" stroke-width="3" opacity="0.55"/><path d="M8 32 L22 32 L31 18 L42 44 L56 32" fill="none" stroke="#c4707f" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg> RouteFit</a>
+        <p style="margin-top:0.7rem;max-width:34ch">A system-wide VPN client for Windows, built on WireGuard. You bring the server.</p>
+      </div>
+      <div><h4>Product</h4><a href="features.html">Features</a><a href="download.html">Download</a><a href="installation.html">Installation</a></div>
+      <div><h4>Docs</h4><a href="commands.html">Commands</a><a href="architecture.html">Architecture</a><a href="security.html">Security</a></div>
+      <div><h4>Project</h4><a href="https://github.com/izynu/RouteRift-Win">GitHub</a><a href="changelog.html">Changelog</a><a href="about.html">About</a></div>
+    </div>
+  </footer>
+
+  <script src="js/main.js"></script>
+  <script src="js/copy.js"></script>
+</body>
+</html>
