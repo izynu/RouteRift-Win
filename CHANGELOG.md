@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.0.2] - 2026-12-14
+
+### Fixed
+- CI resolves makensis across chocolatey and standard install paths, with a locator step.
+
 ## [1.0.1] - 2026-12-14
 
 ### Fixed
