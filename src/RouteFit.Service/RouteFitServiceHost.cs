@@ -1,0 +1,172 @@
+using System.Text.Json;
+using RouteFit.Core;
+using RouteFit.Diagnostics;
+using RouteFit.Networking;
+using RouteFit.Networking.Windows;
+
+namespace RouteFit.Service;
+
+/// <summary>
+/// Owns the runtime: one orchestrator per service lifetime, the current endpoint,
+/// settings, and diagnostics. Translates IPC requests into actions and returns
+/// honest responses. Never returns private keys in any response.
+/// </summary>
+public sealed class RouteFitServiceHost : IDisposable
+{
+    private readonly SettingsStore _settings = new();
+    private readonly ProfileStore _profiles = new();
+    private readonly ConnectionOrchestrator _orchestrator;
+    private readonly ITunnelEngine _engine;
+    private readonly IFirewallManager _firewall;
+    private readonly ProtectedKeyStore _keys = new();
+
+    public RouteFitServiceHost()
+    {
+        _engine = CreateEngine();
+        var routes = CreateRouteManager();
+        _firewall = CreateFirewall();
+        var dns = CreateDns();
+        var verifier = new PublicIpTunnelVerifier(originalIp: "0.0.0.0");
+        _orchestrator = new ConnectionOrchestrator(_engine, routes, _firewall, dns, verifier);
+    }
+
+    // The Windows implementations are created only on Windows; other platforms
+    // get no-op stubs so the service still builds and the CLI can report state.
+    private static ITunnelEngine CreateEngine() => OperatingSystem.IsWindows()
+        ? new WireGuardTunnelEngine()
+        : new NullEngine();
+    private static IRouteManager CreateRouteManager() => OperatingSystem.IsWindows()
+        ? new WindowsRouteManager() : new NullRoutes();
+    private static IFirewallManager CreateFirewall() => OperatingSystem.IsWindows()
+        ? new WfpFirewallManager() : new NullFirewall();
+    private static IDnsManager CreateDns() => OperatingSystem.IsWindows()
+        ? new WindowsDnsManager() : new NullDns();
+
+    public async Task<IpcResponse> HandleAsync(IpcRequest req, CancellationToken ct)
+    {
+        try
+        {
+            return req.Command switch
+            {
+                IpcCommands.Status => Status(),
+                IpcCommands.Connect => await ConnectAsync(req, ct),
+                IpcCommands.Disconnect => await DisconnectAsync(ct),
+                IpcCommands.Locations => Locations(),
+                IpcCommands.Diagnostics => await DiagnosticsAsync(ct),
+                IpcCommands.SetKillSwitch => SetKillSwitch(req),
+                IpcCommands.SetEndpoint => SetEndpoint(req),
+                IpcCommands.Shutdown => IpcResponse.Success("shutting down"),
+                _ => IpcResponse.Error($"unknown command: {req.Command}"),
+            };
+        }
+        catch (Exception ex)
+        {
+            return IpcResponse.Error(ex.Message);
+        }
+    }
+
+    private IpcResponse Status()
+        => IpcResponse.Success("ok", state: _orchestrator.State.ToString(),
+            exitIp: _engine.TunnelIp,
+            data: new { killSwitch = _firewall.KillSwitchActive, tunnelUp = _engine.IsUp });
+
+    private async Task<IpcResponse> ConnectAsync(IpcRequest req, CancellationToken ct)
+    {
+        var endpointId = req.Args?.GetValueOrDefault("id")
+            ?? _settings.Load().SelectedEndpointId;
+        var endpoint = _profiles.List().FirstOrDefault(e => e.Id == endpointId);
+        if (endpoint is null) return IpcResponse.Error("no endpoint selected");
+        var privateKey = _keys.Load(endpoint.Id);
+        if (privateKey is null) return IpcResponse.Error("no key stored for this endpoint (import a WireGuard config first)");
+
+        var settings = _settings.Load();
+        var plan = RoutePlan.BuildFullTunnel(endpoint.Host, 0, "0.0.0.0", 0, settings.SecurityOrDefault.Ipv6 != Ipv6Mode.Route);
+        var result = await _orchestrator.ConnectAsync(endpoint, privateKey, settings.SecurityOrDefault, plan, ct);
+        return result.Success
+            ? IpcResponse.Success(result.Message, state: _orchestrator.State.ToString(), exitIp: result.TunnelIp)
+            : IpcResponse.Error(result.Message);
+    }
+
+    private async Task<IpcResponse> DisconnectAsync(CancellationToken ct)
+    {
+        var settings = _settings.Load();
+        await _orchestrator.DisconnectAsync(keepKillSwitch: settings.SecurityOrDefault.AlwaysOn, ct);
+        return IpcResponse.Success("disconnected", state: _orchestrator.State.ToString());
+    }
+
+    private IpcResponse Locations()
+        => IpcResponse.Success("ok", data: _profiles.List()
+            .Select(e => new { e.Id, e.DisplayName, e.Country, e.City, e.Protocol, e.IsFavorite })
+            .ToList());
+
+    private async Task<IpcResponse> DiagnosticsAsync(CancellationToken ct)
+    {
+        var runner = new DiagnosticsRunner(() => _engine.IsUp, () => _engine.TunnelIp, () => _firewall.KillSwitchActive);
+        var report = await runner.RunAsync(ct);
+        return IpcResponse.Success(DiagnosticsRunner.Format(report), data: report);
+    }
+
+    private IpcResponse SetKillSwitch(IpcRequest req)
+    {
+        var want = req.Args?.GetValueOrDefault("enabled") is "true" or "1";
+        var s = _settings.Load();
+        _settings.Save(s with { Security = s.SecurityOrDefault with { KillSwitchEnabled = want } });
+        return IpcResponse.Success($"kill switch {(want ? "enabled" : "disabled")}");
+    }
+
+    private IpcResponse SetEndpoint(IpcRequest req)
+    {
+        var id = req.Args?.GetValueOrDefault("id");
+        if (string.IsNullOrWhiteSpace(id)) return IpcResponse.Error("missing endpoint id");
+        var endpoint = _profiles.List().FirstOrDefault(e => e.Id == id);
+        if (endpoint is null) return IpcResponse.Error("unknown endpoint");
+        var s = _settings.Load();
+        _settings.Save(s with { SelectedEndpointId = id });
+        return IpcResponse.Success($"selected {endpoint.DisplayName}");
+    }
+
+    public void Dispose() { }
+
+    private sealed class NullEngine : ITunnelEngine
+    {
+        public bool IsUp => false;
+        public string? TunnelIp => null;
+        public int? InterfaceIndex => null;
+        public Task<TunnelResult> ConnectAsync(VpnEndpoint e, string k, CancellationToken ct)
+            => Task.FromResult(TunnelResult.Fail("VPN tunnel is only supported on Windows"));
+        public Task DisconnectAsync(CancellationToken ct) => Task.CompletedTask;
+        public Task<ConnectionStats> ReadStatsAsync(CancellationToken ct) => Task.FromResult(ConnectionStats.Empty);
+    }
+    private sealed class NullRoutes : IRouteManager
+    {
+        public Task ApplyAsync(RoutePlan p, CancellationToken ct) => Task.CompletedTask;
+        public Task RestoreAsync(RoutePlan p, CancellationToken ct) => Task.CompletedTask;
+    }
+    private sealed class NullFirewall : IFirewallManager
+    {
+        public bool KillSwitchActive => false;
+        public Task EnableKillSwitchAsync(KillSwitchPolicy p, CancellationToken ct) => Task.CompletedTask;
+        public Task DisableKillSwitchAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+    private sealed class NullDns : IDnsManager
+    {
+        public Task<DnsSnapshot> CaptureAsync() => Task.FromResult(new DnsSnapshot(new Dictionary<string, string[]>()));
+        public Task ApplyAsync(string s, CancellationToken ct) => Task.CompletedTask;
+        public Task RestoreAsync(DnsSnapshot s, CancellationToken ct) => Task.CompletedTask;
+    }
+}
+
+/// <summary>Loads/saves VPN endpoint profiles (no private keys stored here).</summary>
+public sealed class ProfileStore
+{
+    private readonly string _path;
+    public ProfileStore(string? path = null) => _path = path ?? RouteFitPaths.ProfilesFile;
+
+    public IReadOnlyList<VpnEndpoint> List() => JsonStore.Load<List<VpnEndpoint>>(_path) ?? new List<VpnEndpoint>();
+    public void SaveAll(IEnumerable<VpnEndpoint> endpoints) => JsonStore.Save(_path, endpoints.ToList());
+    public void AddOrUpdate(VpnEndpoint endpoint)
+    {
+        var all = List().Where(e => e.Id != endpoint.Id).Append(endpoint).ToList();
+        SaveAll(all);
+    }
+}

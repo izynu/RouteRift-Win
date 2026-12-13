@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyName>RouteFit</AssemblyName>
+    <RootNamespace>RouteFit.App</RootNamespace>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../RouteFit.Core/RouteFit.Core.csproj" />
+    <ProjectReference Include="../RouteFit.Networking/RouteFit.Networking.csproj" />
+    <ProjectReference Include="../RouteFit.Diagnostics/RouteFit.Diagnostics.csproj" />
+  </ItemGroup>
+</Project>

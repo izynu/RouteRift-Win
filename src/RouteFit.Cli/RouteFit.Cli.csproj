@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>routefit</AssemblyName>
+    <RootNamespace>RouteFit.Cli</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- System.IO.Pipes is part of the shared framework on net8.0; the package
+         reference keeps the dependency explicit for older tooling. -->
+    <PackageReference Include="System.IO.Pipes" Version="4.3.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../RouteFit.Core/RouteFit.Core.csproj" />
+  </ItemGroup>
+</Project>

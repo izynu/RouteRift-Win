@@ -33,13 +33,21 @@ public sealed class WindowsDnsManager : IDnsManager
 
     public async Task ApplyAsync(string dnsServer, CancellationToken ct)
     {
-        // Point the active interfaces at the VPN-provided resolver.
-        foreach (var iface in new[] { "Ethernet", "Wi-Fi" })
+        // Point every connected interface with a default gateway at the
+        // VPN-provided resolver, rather than assuming adapter names.
+        foreach (var iface in await EnumerateActiveInterfacesAsync())
         {
-            var (code, _) = await RunAsync("netsh",
+            await RunAsync("netsh",
                 $"interface ipv4 set dnsservers name=\"{iface}\" source=static address={dnsServer} validate=no register=primary", ct);
-            _ = code; // absent interfaces return non-zero; that is fine
         }
+    }
+
+    private static async Task<List<string>> EnumerateActiveInterfacesAsync()
+    {
+        var (code, output) = await RunAsync("powershell",
+            "-NoProfile -Command \"Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -ne $null } | Select-Object -ExpandProperty InterfaceAlias\"", default);
+        if (code != 0) return new List<string>();
+        return output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
     }
 
     public async Task RestoreAsync(DnsSnapshot snapshot, CancellationToken ct)
@@ -47,9 +55,14 @@ public sealed class WindowsDnsManager : IDnsManager
         foreach (var (alias, servers) in snapshot.PerInterfaceServers)
         {
             if (servers.Length == 0)
+            {
                 await RunAsync("netsh", $"interface ipv4 set dnsservers name=\"{alias}\" source=dhcp", ct);
-            else
-                await RunAsync("netsh", $"interface ipv4 set dnsservers name=\"{alias}\" source=static address={servers[0]} validate=no", ct);
+                continue;
+            }
+            // Restore the full list: first server as primary, the rest added back.
+            await RunAsync("netsh", $"interface ipv4 set dnsservers name=\"{alias}\" source=static address={servers[0]} validate=no", ct);
+            for (var i = 1; i < servers.Length; i++)
+                await RunAsync("netsh", $"interface ipv4 add dnsservers name=\"{alias}\" address={servers[i]} index={i + 1} validate=no", ct);
         }
     }
 
