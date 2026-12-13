@@ -36,7 +36,7 @@ jobs:
           set -euo pipefail
           ver="${{ github.event.inputs.tag || github.ref_name }}"
           ver="${ver#v}"
-          ./scripts/build-installer.sh "$ver"
+          ./scripts/build-installer.sh "$ver" 2>&1 | tee makensis.log
       - name: Portable zip and checksums
         shell: bash
         run: |

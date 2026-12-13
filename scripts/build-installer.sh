@@ -20,8 +20,20 @@ PUB="$ROOT/publish"
 if command -v cygpath >/dev/null 2>&1; then
   PUB="$(cygpath -m "$ROOT/publish")"
 fi
-MAKENSIS="$(command -v makensis || echo makensis)"
-makensis -DPUBLISH="$PUB" -DVERSION="$VERSION" installer/routefit.nsi
+MAKENSIS="$(command -v makensis || true)"
+if [ -z "$MAKENSIS" ]; then
+  for c in "/c/ProgramData/chocolatey/bin/makensis.exe" \
+           "/c/Program Files (x86)/NSIS/makensis.exe" \
+           "/c/Program Files/NSIS/makensis.exe"; do
+    [ -x "$c" ] && MAKENSIS="$c" && break
+  done
+fi
+if [ -z "$MAKENSIS" ]; then
+  echo "makensis not found; PATH=$PATH" >&2
+  exit 1
+fi
+echo "Using makensis: $MAKENSIS"
+"$MAKENSIS" -DPUBLISH="$PUB" -DVERSION="$VERSION" installer/routefit.nsi
 
 cp installer/RouteFit-Setup-x64.exe ./RouteFit-Setup-x64.exe
 sha256sum RouteFit-Setup-x64.exe > SHA256SUMS.txt
