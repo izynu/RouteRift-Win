@@ -10,11 +10,14 @@
 !ifndef PUBLISH
   !define PUBLISH "publish"
 !endif
+!ifndef OUTFILE
+  !define OUTFILE "RouteFit-Setup-x64.exe"
+!endif
 ; PUBLISH must be an absolute path (CI and build script pass one)
 
 Unicode true
 Name "RouteFit"
-OutFile "RouteFit-Setup-x64.exe"
+OutFile "${OUTFILE}"
 InstallDir "$PROGRAMFILES64\RouteFit"
 InstallDirRegKey HKLM "Software\RouteFit" "InstallDir"
 RequestExecutionLevel admin

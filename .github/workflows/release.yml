@@ -53,14 +53,17 @@ jobs:
           $exe = (Get-Command makensis -ErrorAction SilentlyContinue).Source
           if (-not $exe) { throw "makensis not on PATH" }
           Write-Host "makensis=$exe"
-          $pub = (Get-Location).Path -replace '\\','/'
-          & $exe "-DPUBLISH=$pub" "-DVERSION=$ver" installer/routefit.nsi
+          $root = (Get-Location).Path
+          $pub = $root -replace '\\','/'
+          $out = "$root/RouteFit-Setup-x64.exe" -replace '\\','/'
+          Write-Host "pub=$pub out=$out"
+          & $exe "-DPUBLISH=$pub" "-DOUTFILE=$out" "-DVERSION=$ver" installer/routefit.nsi
           Write-Host "exit=$LASTEXITCODE"
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Package artifacts
         shell: pwsh
         run: |
-          Copy-Item installer/RouteFit-Setup-x64.exe RouteFit-Setup-x64.exe
+          if (-not (Test-Path RouteFit-Setup-x64.exe)) { Copy-Item installer/RouteFit-Setup-x64.exe RouteFit-Setup-x64.exe }
           Compress-Archive -Path publish/app/* -DestinationPath RouteFit-Portable-x64.zip -Force
           Get-FileHash RouteFit-Setup-x64.exe,RouteFit-Portable-x64.zip -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Out-File -Encoding ascii SHA256SUMS.txt
           Get-Content SHA256SUMS.txt
