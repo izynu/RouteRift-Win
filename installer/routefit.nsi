@@ -13,6 +13,11 @@
 !ifndef OUTFILE
   !define OUTFILE "RouteFit-Setup-x64.exe"
 !endif
+; Path separator for File directives. NSIS on Windows resolves absolute paths
+; with backslashes more reliably than forward slashes, so CI overrides this.
+!ifndef SEP
+  !define SEP "/"
+!endif
 ; PUBLISH must be an absolute path (CI and build script pass one)
 
 Unicode true
@@ -48,11 +53,11 @@ FunctionEnd
 Section "RouteFit Application" SecApp
   SectionIn RO
   SetOutPath "$INSTDIR"
-  File /r "${PUBLISH}/app/*"
+  File /r "${PUBLISH}${SEP}app${SEP}*"
   SetOutPath "$INSTDIR\service"
-  File /r "${PUBLISH}/service/*"
+  File /r "${PUBLISH}${SEP}service${SEP}*"
   SetOutPath "$INSTDIR\cli"
-  File /r "${PUBLISH}/cli/*"
+  File /r "${PUBLISH}${SEP}cli${SEP}*"
 
   WriteRegStr HKLM "Software\RouteFit" "InstallDir" "$INSTDIR"
   WriteRegStr HKLM "Software\RouteFit" "Version" "${VERSION}"

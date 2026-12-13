@@ -43,9 +43,12 @@ jobs:
           $ver = "${{ github.event.inputs.tag || github.ref_name }}".TrimStart('v')
           $exe = Join-Path $env:NSIS_HOME "makensis.exe"
           Write-Host "exe=$exe NSISDIR=$env:NSISDIR"
-          $pub = (Get-Location).Path -replace '\\','/'
-          $out = "$pub/RouteFit-Setup-x64.exe"
-          $p = Start-Process -FilePath $exe -ArgumentList @("-DPUBLISH=$pub","-DOUTFILE=$out","-DVERSION=$ver","-NSISDIR=$env:NSIS_HOME","installer/routefit.nsi") -NoNewWindow -Wait -PassThru
+          $pub = (Get-Location).Path -replace '/','\\'
+          $out = Join-Path (Get-Location).Path "RouteFit-Setup-x64.exe"
+          $sepArg = '-DSEP=\'
+          $args = @("-DPUBLISH=$pub", $sepArg, "-DOUTFILE=$out", "-DVERSION=$ver", "-NSISDIR=$env:NSIS_HOME", "installer/routefit.nsi")
+          Write-Host "args: $($args -join ' ')"
+          $p = Start-Process -FilePath $exe -ArgumentList $args -NoNewWindow -Wait -PassThru
           Write-Host "makensis exit=$($p.ExitCode)"
           if ($p.ExitCode -ne 0) { throw "makensis failed $($p.ExitCode)" }
           if (-not (Test-Path RouteFit-Setup-x64.exe)) { throw "installer not produced" }
