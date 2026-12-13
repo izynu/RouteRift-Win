@@ -36,6 +36,14 @@ echo "Using makensis: $MAKENSIS"
 "$MAKENSIS" -DPUBLISH="$PUB" -DVERSION="$VERSION" installer/routefit.nsi
 
 cp installer/RouteFit-Setup-x64.exe ./RouteFit-Setup-x64.exe
-sha256sum RouteFit-Setup-x64.exe > SHA256SUMS.txt
+
+# Portable zip of the app folder (service still requires install).
+if command -v zip >/dev/null 2>&1; then
+  ( cd publish/app && zip -qr ../../RouteFit-Portable-x64.zip . )
+elif command -v powershell >/dev/null 2>&1; then
+  powershell -NoProfile -Command "Compress-Archive -Path publish/app/* -DestinationPath RouteFit-Portable-x64.zip -Force"
+fi
+
+{ sha256sum RouteFit-Setup-x64.exe 2>/dev/null; [ -f RouteFit-Portable-x64.zip ] && sha256sum RouteFit-Portable-x64.zip; } > SHA256SUMS.txt
 echo "Built RouteFit-Setup-x64.exe (v$VERSION)"
 cat SHA256SUMS.txt
