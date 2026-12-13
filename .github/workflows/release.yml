@@ -29,7 +29,12 @@ jobs:
           dotnet publish src/RouteFit.Service -c Release -r win-x64 --self-contained false -o publish/service
           dotnet publish src/RouteFit.Cli     -c Release -r win-x64 --self-contained false -o publish/cli
       - name: Install NSIS
-        run: choco install nsis -y --no-progress
+        shell: pwsh
+        run: |
+          choco install nsis -y --no-progress
+          $nsis = Get-ChildItem "C:\Program Files (x86)\NSIS","C:\Program Files\NSIS" -Filter makensis.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($nsis) { Split-Path $nsis.FullName | Out-File -Append -Encoding utf8 $env:GITHUB_PATH; Write-Host "NSIS at $($nsis.FullName)" }
+          else { throw "NSIS not installed" }
       - name: Build installer and artifacts
         shell: pwsh
         run: |
