@@ -43,8 +43,9 @@ jobs:
           $ver = "${{ github.event.inputs.tag || github.ref_name }}".TrimStart('v')
           if (-not (Test-Path $env:NSIS_HOME)) { Write-Host "::error::NSIS_HOME missing"; exit 1 }
           $exe = Join-Path $env:NSIS_HOME "makensis.exe"
-          $pub = ((Get-Location).Path -replace '\\','/')
-          $out = Join-Path $pub "RouteFit-Setup-x64.exe"
+          $root = (Get-Location).Path
+          $pub = ($root -replace '\\','/') + '/publish'
+          $out = Join-Path $root "RouteFit-Setup-x64.exe"
           # NSIS requires every /D<define> BEFORE the script path, in order.
           $argList = @(
             "/DPUBLISH=$pub",
