@@ -26,10 +26,9 @@ OutFile "${OUTFILE}"
 InstallDir "$PROGRAMFILES64\RouteFit"
 InstallDirRegKey HKLM "Software\RouteFit" "InstallDir"
 RequestExecutionLevel admin
-SetCompressor /SOLID lzma
+SetCompressor lzma
 
 !include "MUI2.nsh"
-!include "x64.nsh"
 
 !define MUI_ABORTWARNING
 Var ProgramDataVar
@@ -44,10 +43,6 @@ Var ProgramDataVar
 
 Function .onInit
   ReadEnvStr $ProgramDataVar PROGRAMDATA
-  ${IfNot} ${RunningX64}
-    MessageBox MB_OK|MB_ICONSTOP "RouteFit requires 64-bit Windows 10 or 11."
-    Abort
-  ${EndIf}
 FunctionEnd
 
 Section "RouteFit Application" SecApp
