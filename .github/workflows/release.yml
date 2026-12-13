@@ -57,8 +57,8 @@ jobs:
           $rc = $LASTEXITCODE
           $log | ForEach-Object { Write-Host $_ }
           if ($rc -ne 0) {
-            $tail = ($log | Select-Object -Last 8) -join ' | '
-            Write-Host "::error title=makensis-output::rc=$rc :: $tail"
+            $err = ($log | Where-Object { $_ -match 'Error|error|abort|File:|no files' } | Select-Object -First 3) -join ' || '
+            Write-Host "::error title=makensis-error:: $err"
             exit 1
           }
           if (-not (Test-Path $out)) { Write-Host "::error::installer not produced"; exit 1 }
