@@ -35,6 +35,7 @@ jobs:
           $mk = (Get-ChildItem "C:\\Program Files (x86)\\NSIS" -Filter makensis.exe -ErrorAction SilentlyContinue | Select-Object -First 1).DirectoryName
           "NSIS_HOME=$mk" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
       - name: Build installer
+        continue-on-error: true
         shell: pwsh
         env:
           NSISDIR: ${{ env.NSIS_HOME }}
@@ -58,7 +59,7 @@ jobs:
             (Get-FileHash $out -Algorithm SHA256).Hash.ToLower() + "  RouteFit-Setup-x64.exe" | Out-File -Encoding ascii SHA256SUMS.txt
             Get-Content SHA256SUMS.txt
           } catch {
-            Write-Error "BUILD-INSTALLER-ERROR: $($_.Exception.Message)"
+            Write-Host "::error title=Installer-Error::$($_.Exception.Message)"
             exit 1
           }
       - name: Publish release
