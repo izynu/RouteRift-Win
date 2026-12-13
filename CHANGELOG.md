@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.0.1] - 2026-12-14
+
+### Fixed
+- CI installer step resolves NSIS dynamically and passes a forward-slash publish path.
+
 ## [1.0.0] - 2026-12-14
 
 ### Added
