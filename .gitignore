@@ -16,3 +16,10 @@ coverage*.xml
 Thumbs.db
 # Local SDK installs
 .dotnet/
+
+# Build artifacts (produced by CI and scripts/build-installer.sh)
+RouteFit-Setup-x64.exe
+installer/RouteFit-Setup-x64.exe
+RouteFit-Portable-x64.zip
+SHA256SUMS.txt
+_shots/
