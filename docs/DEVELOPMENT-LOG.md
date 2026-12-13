@@ -31,3 +31,44 @@ which claims are *verified* versus *implemented but pending Windows validation*.
 - WireGuard key handling on Chaos.NaCl.Standard X25519.
 - Verified against RFC 7748 section 6.1 test vector (unit test passing).
 - 11 unit tests passing locally.
+
+## Phase 4-7 - Service, IPC, diagnostics, GUI (DONE, compile-verified)
+- Windows service (LocalSystem) with ACL-restricted named-pipe IPC.
+- DPAPI ProtectedKeyStore, UpdateService (GitHub + SHA256SUMS verification),
+  UninstallService (service, WFP, tunnels, data, shortcuts only).
+- DiagnosticsRunner with PASS/WARN/FAIL/SKIP.
+- routefit CLI with exit codes 0/1/2/3 and --json; round-trip tested against a
+  mock pipe server by the CLI author.
+- WPF GUI in a Liquid Glass theme (Ferrule tokens): dashboard, locations,
+  security, settings, diagnostics, plus Update and Uninstall buttons.
+- Full solution builds on Linux with EnableWindowsTargeting (0 errors).
+
+## Phase 11 - Installer (DONE, artifact produced)
+- NSIS installer builds a real PE: RouteFit-Setup-x64.exe (819 KB) with
+  makensis on Linux. SHA256SUMS.txt written. Verified `file` reports PE32.
+
+## Phase 12-13 - Docs and website (DONE)
+- RESEARCH, ARCHITECTURE, FEATURE-MATRIX, SECURITY-ARCHITECTURE,
+  IMPLEMENTATION-PLAN, THREAT-MODEL, and README/SECURITY/PRIVACY/CONTRIBUTING/
+  CHANGELOG.
+- 16-page Liquid Glass website generated and verified in Chromium: all pages 200,
+  no console errors, mobile no horizontal scroll, light and dark themes, no
+  em-dashes or emojis, zero broken links.
+
+## Verified vs pending (honest status)
+VERIFIED HERE:
+- Solution builds (Release) on Linux targeting Windows.
+- 24 unit tests pass: X25519 RFC 7748 vector, settings, route plan, kill-switch
+  policy, connection orchestration ordering and rollback.
+- CLI exit codes and JSON verified.
+- Installer builds a real PE and is checksummed.
+- Website verified in a real browser.
+
+PENDING REAL-WINDOWS VALIDATION (cannot run here: no Windows kernel):
+- An actual WireGuard handshake and tunnel.
+- WFP filter installation end to end (struct marshalling is present; the exact
+  FWPM_FILTER0 build must be exercised on Windows).
+- Wintun adapter bring-up.
+- Installer install/uninstall on a real machine.
+These run in the windows-latest CI job and in field testing. They are NOT
+claimed as passed.
