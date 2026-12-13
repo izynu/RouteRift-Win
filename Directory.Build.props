@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <InvariantGlobalization>true</InvariantGlobalization>
-    <Version>1.0.6</Version>
+    <Version>1.0.7</Version>
     <Authors>izynu</Authors>
     <Product>RouteFit</Product>
     <Copyright>Copyright (c) 2026 izynu</Copyright>

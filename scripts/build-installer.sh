@@ -2,17 +2,27 @@
 # Build RouteFit-Setup-x64.exe from source on any host with .NET 8 + NSIS.
 # Usage: ./scripts/build-installer.sh [VERSION]
 set -euo pipefail
+set -x
 VERSION="${1:-1.0.0}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-export DOTNET_ROOT="${DOTNET_ROOT:-$ROOT/../.dotnet}"
-export PATH="$DOTNET_ROOT:$PATH"
+# Only set a local DOTNET_ROOT if one exists; CI already provides dotnet.
+if [ -z "${DOTNET_ROOT:-}" ] && [ -x "$ROOT/../.dotnet/dotnet" ]; then
+  export DOTNET_ROOT="$ROOT/../.dotnet"
+fi
+if [ -n "${DOTNET_ROOT:-}" ] && [ -d "$DOTNET_ROOT" ]; then
+  export PATH="$DOTNET_ROOT:$PATH"
+fi
 
-echo "Publishing app, service, CLI (win-x64)…"
-dotnet publish src/RouteFit.App     -c Release -r win-x64 --self-contained false -o publish/app     -nologo -v q
-dotnet publish src/RouteFit.Service -c Release -r win-x64 --self-contained false -o publish/service -nologo -v q
-dotnet publish src/RouteFit.Cli     -c Release -r win-x64 --self-contained false -o publish/cli     -nologo -v q
+if [ -f publish/app/RouteFit.dll ] || [ -f publish/app/RouteFit.exe ]; then
+  echo "Using existing publish output."
+else
+  echo "Publishing app, service, CLI (win-x64)…"
+  dotnet publish src/RouteFit.App     -c Release -r win-x64 --self-contained false -o publish/app     -nologo -v q || exit 1
+  dotnet publish src/RouteFit.Service -c Release -r win-x64 --self-contained false -o publish/service -nologo -v q || exit 1
+  dotnet publish src/RouteFit.Cli     -c Release -r win-x64 --self-contained false -o publish/cli     -nologo -v q || exit 1
+fi
 
 echo "Building installer with NSIS…"
 # On Windows (Git Bash), makensis is a native exe and needs a native path, not /d/...
