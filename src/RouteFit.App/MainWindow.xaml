@@ -178,12 +178,33 @@
                 <!-- Settings page -->
                 <ScrollViewer x:Name="PageSettings" Visibility="Collapsed" Margin="28,22" VerticalScrollBarVisibility="Auto">
                     <StackPanel>
-                        <TextBlock Text="SETTINGS" Style="{StaticResource SectionTitle}" Margin="0,0,0,10"/>
+                        <TextBlock Text="UPDATES" Style="{StaticResource SectionTitle}" Margin="0,0,0,10"/>
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
-                                <TextBlock Text="Application" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"/>
-                                <TextBlock Text="Settings persist to %ProgramData%\RouteFit\settings.json. Check for updates fetches a newer release; Uninstall RouteFit removes everything." Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,6,0,0" FontSize="12"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="INSTALLED" Style="{StaticResource Key}"/>
+                                        <TextBlock Text="{Binding AppVersion, StringFormat='v{0}'}" FontFamily="{StaticResource MonoFont}" Style="{StaticResource Value}"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1">
+                                        <TextBlock Text="LATEST" Style="{StaticResource Key}"/>
+                                        <TextBlock Text="{Binding AvailableVersion, TargetNullValue='—'}" FontFamily="{StaticResource MonoFont}" Style="{StaticResource Value}"/>
+                                    </StackPanel>
+                                </Grid>
+                                <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                    <Button Content="Check for updates" Style="{StaticResource PrimaryButton}" Command="{Binding UpdateCommand}" Margin="0,0,8,0"/>
+                                    <Button Content="Uninstall RouteFit" Style="{StaticResource DangerButton}" Command="{Binding UninstallCommand}"/>
+                                </StackPanel>
+                                <ProgressBar Height="6" Value="{Binding UpdateProgressPct}" Maximum="100" Margin="0,12,0,0"
+                                             Background="{StaticResource SurfaceRaisedBrush}" Foreground="{StaticResource RoseBrush}" BorderThickness="0"/>
+                                <TextBlock Text="{Binding StatusMessage}" Style="{StaticResource Key}" Margin="0,10,0,0" TextWrapping="Wrap"/>
                             </StackPanel>
+                        </Border>
+
+                        <TextBlock Text="APPLICATION" Style="{StaticResource SectionTitle}" Margin="0,18,0,10"/>
+                        <Border Style="{StaticResource Card}">
+                            <TextBlock Text="Settings persist to %ProgramData%\RouteFit\settings.json. Updates are checksum-verified against the release's SHA256SUMS before running." Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" FontSize="12"/>
                         </Border>
                     </StackPanel>
                 </ScrollViewer>

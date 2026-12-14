@@ -79,7 +79,22 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public string ImportPath { get => _importPath; set { _importPath = value; OnPropertyChanged(); } }
 
     private double _updateProgress;
-    public double UpdateProgress { get => _updateProgress; set { _updateProgress = value; OnPropertyChanged(); } }
+    public double UpdateProgress { get => _updateProgress; set { _updateProgress = value; OnPropertyChanged(); OnPropertyChanged(nameof(UpdateProgressPct)); } }
+    public int UpdateProgressPct => (int)(_updateProgress * 100);
+
+    // Available-update state, populated only after a real check confirms one.
+    private ReleaseInfo? _availableUpdate;
+    public ReleaseInfo? AvailableUpdate { get => _availableUpdate; set { _availableUpdate = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasUpdate)); OnPropertyChanged(nameof(AvailableVersion)); OnPropertyChanged(nameof(ReleaseNotes)); } }
+    public bool HasUpdate => _availableUpdate is not null;
+    public string AvailableVersion => _availableUpdate?.TagName ?? "";
+    public string ReleaseNotes => _availableUpdate?.Body ?? "(no release notes published)";
+    public string ReleaseDate => _availableUpdate is null ? "" : _availableUpdate.PublishedAt.UtcDateTime.ToString("yyyy-MM-dd");
+    public string ReleaseSize => _availableUpdate is null ? "" : FormatSize(_availableUpdate.Assets.Sum(a => a.Size));
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Action? UpdateReady { get; set; }  // raised to open the update dialog
+
+    private static string FormatSize(long bytes) => bytes <= 0 ? "unknown" : $"{bytes / 1024.0 / 1024.0:0.0} MB";
 
     private EndpointRow? _selectedEndpoint;
     public EndpointRow? SelectedEndpoint { get => _selectedEndpoint; set { _selectedEndpoint = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasEndpoint)); } }
@@ -175,18 +190,53 @@ public sealed class MainViewModel : INotifyPropertyChanged
         await RefreshAsync();
     }
 
+    /// <summary>
+    /// Startup update check. Only surfaces the dialog when a newer version is
+    /// available and the user has not skipped that exact version.
+    /// </summary>
+    public async Task CheckForUpdatesOnStartupAsync()
+    {
+        var settings = new SettingsStore().Load();
+        var svc = new UpdateService(AppVersion);
+        var release = await svc.GetLatestAsync(default);
+        if (release is null) return;
+        if (!svc.IsNewer(release.TagName)) return;
+        if (string.Equals(settings.SkippedUpdateVersion, release.TagName, StringComparison.OrdinalIgnoreCase)) return;
+        AvailableUpdate = release;
+        UpdateReady?.Invoke();
+    }
+
+    /// <summary>Records the currently-offered version as skipped.</summary>
+    public void SkipCurrentUpdate()
+    {
+        if (_availableUpdate is null) return;
+        var store = new SettingsStore();
+        store.Save(store.Load() with { SkippedUpdateVersion = _availableUpdate.TagName });
+        AvailableUpdate = null;
+    }
+
     private async Task CheckUpdateAsync()
     {
         StatusMessage = "Checking for updates…";
         var svc = new UpdateService(AppVersion);
         var release = await svc.GetLatestAsync(default);
         if (release is null) { StatusMessage = "Could not reach GitHub (offline or no releases yet)."; return; }
-        if (!svc.IsNewer(release.TagName)) { StatusMessage = $"Up to date ({AppVersion})."; return; }
-        StatusMessage = $"New release {release.TagName} found. Downloading…";
+        if (!svc.IsNewer(release.TagName)) { StatusMessage = $"Up to date ({AppVersion})."; _availableUpdate = null; OnPropertyChanged(nameof(HasUpdate)); return; }
+        AvailableUpdate = release;
+        StatusMessage = $"Update {release.TagName} available.";
+        UpdateReady?.Invoke();
+    }
+
+    /// <summary>Downloads, verifies, and launches the installer for the available update.</summary>
+    public async Task ApplyUpdateAsync()
+    {
+        if (_availableUpdate is null) return;
+        StatusMessage = $"Downloading {_availableUpdate.TagName}…";
         try
         {
-            var path = await svc.DownloadVerifiedInstallerAsync(release, new Progress<double>(p => UpdateProgress = p), default);
-            StatusMessage = $"Verified {release.TagName}. Launching installer…";
+            var svc = new UpdateService(AppVersion);
+            var path = await svc.DownloadVerifiedInstallerAsync(_availableUpdate, new Progress<double>(p => UpdateProgress = p), default);
+            StatusMessage = $"Verified. Launching installer for {_availableUpdate.TagName}…";
             UpdateService.LaunchInstaller(path);
         }
         catch (Exception ex)

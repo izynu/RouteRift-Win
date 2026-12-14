@@ -40,7 +40,10 @@ public sealed record AppSettings(
     string Theme = "dark",
     SecuritySettings? Security = null,
     string[]? SplitTunnelInclude = null,
-    string[]? SplitTunnelExclude = null)
+    string[]? SplitTunnelExclude = null,
+    string? SkippedUpdateVersion = null,
+    bool AutoCheckUpdates = true,
+    string UpdateChannel = "stable")
 {
     public SecuritySettings SecurityOrDefault => Security ?? new SecuritySettings();
     public static AppSettings Default => new();
