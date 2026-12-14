@@ -100,6 +100,8 @@ gateway you authorize (see `docs/INFRASTRUCTURE_DEPLOYMENT.md`). Only after a de
 establishes a tunnel through a real gateway with verified internet egress may the
 product be described as a working VPN provider.
 
+See [docs/CONNECTION_EXPERIENCE.md](docs/CONNECTION_EXPERIENCE.md) for the first-run wizard and one-click flow.
+
 ## Architecture
 
 ```
