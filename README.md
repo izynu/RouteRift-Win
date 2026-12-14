@@ -63,6 +63,25 @@ on Windows 11, not mockups).
   <img src="docs/screenshots/settings.png" alt="RouteFit settings and updates" width="404">
 </p>
 
+## Current status (important)
+
+RouteFit is **not** an operating VPN provider yet. No RouteFit VPN gateways are
+deployed. What works today:
+
+- **BYO WireGuard mode (working):** import any WireGuard configuration and connect
+  through the local Windows service. This is the supported path right now.
+- **Anonymous per-device provisioning (built, not yet usable end to end):** the
+  client generates a WireGuard key locally, registers only the public key without an
+  account, and provisions from the RouteFit control plane. Because no gateway is
+  deployed, Quick Connect honestly reports "Provider infrastructure not deployed".
+- **Backend source** (`backend/`) and **Linux gateway software** (`gateway/`,
+  including an authenticated agent) are complete and testable but not deployed.
+
+To make RouteFit-hosted VPN work you must deploy the backend and at least one
+gateway you authorize (see `docs/INFRASTRUCTURE_DEPLOYMENT.md`). Only after a device
+establishes a tunnel through a real gateway with verified internet egress may the
+product be described as a working VPN provider.
+
 ## Architecture
 
 ```

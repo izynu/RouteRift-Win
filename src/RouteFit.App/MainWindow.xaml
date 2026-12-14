@@ -42,8 +42,6 @@
                             </StackPanel>
                         </StackPanel>
                     </Border>
-                    <Button Content="Check for updates" Style="{StaticResource SecondaryButton}" Command="{Binding UpdateCommand}" Margin="0,0,0,8"/>
-                    <Button Content="Uninstall RouteFit" Style="{StaticResource DangerButton}" Command="{Binding UninstallCommand}"/>
                     <TextBlock Text="{Binding AppVersion, StringFormat='v{0}'}" Style="{StaticResource Key}" Margin="4,10,0,0"/>
                 </StackPanel>
             </DockPanel>

@@ -10,18 +10,18 @@
     -->
 
     <!-- ===== Dark theme (default) ===== -->
-    <Color x:Key="DarkBgDeep">#05060A</Color>
-    <Color x:Key="DarkBg">#08090D</Color>
-    <Color x:Key="DarkSurface">#0E1016</Color>
-    <Color x:Key="DarkSurfaceRaised">#15181F</Color>
-    <Color x:Key="DarkText">#E9E7E2</Color>
-    <Color x:Key="DarkMuted">#8A8E99</Color>
-    <Color x:Key="DarkRose">#C4707F</Color>
-    <Color x:Key="DarkRoseSoft">#D89AA5</Color>
-    <Color x:Key="DarkGold">#C6A15B</Color>
-    <Color x:Key="DarkGreen">#6FAE7F</Color>
-    <Color x:Key="DarkRed">#C2686D</Color>
-    <Color x:Key="DarkBlue">#8FA9C9</Color>
+    <Color x:Key="DarkBgDeep">#06080C</Color>
+    <Color x:Key="DarkBg">#0A0D12</Color>
+    <Color x:Key="DarkSurface">#11151C</Color>
+    <Color x:Key="DarkSurfaceRaised">#171C24</Color>
+    <Color x:Key="DarkText">#E6EDF3</Color>
+    <Color x:Key="DarkMuted">#8B98A5</Color>
+    <Color x:Key="DarkRose">#22D3EE</Color>
+    <Color x:Key="DarkRoseSoft">#7DD3FC</Color>
+    <Color x:Key="DarkGold">#38BDF8</Color>
+    <Color x:Key="DarkGreen">#34D399</Color>
+    <Color x:Key="DarkRed">#F87171</Color>
+    <Color x:Key="DarkBlue">#60A5FA</Color>
     <Color x:Key="DarkLine">#14FFFFFF</Color>
     <Color x:Key="DarkLineStrong">#24FFFFFF</Color>
 
