@@ -44,11 +44,14 @@ jobs:
           if (-not (Test-Path $env:NSIS_HOME)) { Write-Host "::error::NSIS_HOME missing"; exit 1 }
           $exe = Join-Path $env:NSIS_HOME "makensis.exe"
           $root = (Get-Location).Path
-          $pub = ($root -replace '\\','/') + '/publish'
+          # NSIS on Windows cannot resolve a forward-slash absolute path like
+          # D:/a/x; it needs native backslashes. Pass PUBLISH with backslashes
+          # and SEP=\ so File directives expand to D:\a\...\publish\app\*.
+          $pub = Join-Path $root "publish"
           $out = Join-Path $root "RouteFit-Setup-x64.exe"
-          # NSIS requires every /D<define> BEFORE the script path, in order.
           $argList = @(
             "/DPUBLISH=$pub",
+            '/DSEP=\',
             "/DOUTFILE=$out",
             "/DVERSION=$ver",
             "installer/routefit.nsi"
