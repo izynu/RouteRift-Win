@@ -25,3 +25,18 @@ Windows client -> encrypted WireGuard tunnel -> this gateway -> nft NAT -> Inter
 ## Manual steps (operator)
 See ../docs/INFRASTRUCTURE_DEPLOYMENT.md. The server PUBLIC key printed by the
 installer is registered with the backend via `POST /api/v1/gateways/register`.
+
+## Secure agent (backend-driven provisioning)
+`agent.py` is an authenticated control channel the RouteFit backend uses to install
+and remove peers. It is NOT a shell API: it requires `X-Gateway-Key`, exposes only
+`GET /health`, `POST /peers`, `POST /peers/remove`, and validates keys/IPs.
+
+Setup on the gateway:
+```bash
+install -d -m 0700 /etc/routefit
+head -c32 /dev/urandom | base64 > /etc/routefit/gateway-key && chmod 600 /etc/routefit/gateway-key
+install -d /opt/routefit-gateway && cp gateway/*.sh gateway/agent.py /opt/routefit-gateway/
+cp gateway/routefit-agent.service /etc/systemd/system/ && systemctl enable --now routefit-agent
+```
+Put a TLS reverse proxy in front if the backend is remote. Register the gateway with
+the backend including its agent URL and the same key (see docs/INFRASTRUCTURE_DEPLOYMENT.md).

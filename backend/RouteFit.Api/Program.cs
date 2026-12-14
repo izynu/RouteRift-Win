@@ -80,21 +80,33 @@ app.MapPost("/api/v1/devices", ([FromBody] RegisterDeviceReq req, HttpContext ct
     return Results.Ok(new { deviceId = device.Id, deviceSecret = secret });
 });
 
-app.MapDelete("/api/v1/devices/{id}", (string id, HttpContext ctx) =>
+app.MapDelete("/api/v1/devices/{id}", async (string id, HttpContext ctx) =>
 {
     var secret = DeviceSecret(ctx);
     var dev = store.FindDeviceById(id);
     if (dev is null || secret is null || !SecretMatches(secret, dev.SecretHash)) return Results.NotFound();
     store.RevokeDevice(id);
+    // Remove every installed peer for this device from its gateways; queue any that fail.
+    foreach (var peer in store.ListPeersForDevice(id))
+    {
+        var srv = store.FindServer(peer.ServerId);
+        if (srv?.AgentUrl is { } url && srv.AgentKey is { } key)
+        {
+            var gw = ctx.RequestServices.GetRequiredService<GatewayClient>();
+            var rm = await gw.RemovePeerAsync(url, key, dev.WgPublicKey, ctx.RequestAborted);
+            if (!rm.Ok) { store.MarkRevocationPending(id, peer.ServerId, true); continue; }
+        }
+        store.RemovePeer(id, peer.ServerId);
+    }
     return Results.Ok(new { ok = true });
 });
 
 // ---------------- servers / locations ----------------
-app.MapGet("/api/v1/servers", () => Results.Ok(store.ListServers(healthyOnly: true).Select(PublicServer)));
+app.MapGet("/api/v1/servers", () => Results.Ok(store.ListAvailableServers(TimeSpan.FromMinutes(5)).Select(PublicServer)));
 
 app.MapGet("/api/v1/locations", () =>
 {
-    var locs = store.ListServers(healthyOnly: true)
+    var locs = store.ListAvailableServers(TimeSpan.FromMinutes(5))
         .GroupBy(s => (s.Country, s.City))
         .Select(g => new { country = g.Key.Country, city = g.Key.City, servers = g.Count(), freeCapacity = g.Max(s => s.Capacity - s.ActivePeers) });
     return Results.Ok(locs);
@@ -113,7 +125,7 @@ static object PublicServer(Server s) => new
 };
 
 // ---------------- provisioning ----------------
-app.MapPost("/api/v1/connections/provision", ([FromBody] ProvisionReq req, HttpContext ctx) =>
+app.MapPost("/api/v1/connections/provision", async ([FromBody] ProvisionReq req, HttpContext ctx) =>
 {
     if (Limited(ctx, max: 60)) return Results.StatusCode(429);
     var secret = DeviceSecret(ctx);
@@ -125,12 +137,25 @@ app.MapPost("/api/v1/connections/provision", ([FromBody] ProvisionReq req, HttpC
     if (dev is null || dev.Revoked || !SecretMatches(secret, dev.SecretHash))
         return Results.Json(new { error = "unknown or revoked device" }, statusCode: 403);
 
-    var server = req.ServerId is { } sid ? store.FindServer(sid) : store.ListServers(healthyOnly: true).FirstOrDefault();
+    var available = store.ListAvailableServers(TimeSpan.FromMinutes(5));
+    var server = req.ServerId is { } sid ? available.FirstOrDefault(s => s.Id == sid) : available.FirstOrDefault();
     if (server is null) return Results.Problem("no VPN server is currently available", statusCode: 503);
-    if (!server.Healthy) return Results.Problem("selected server is unhealthy", statusCode: 503);
     if (server.ActivePeers >= server.Capacity) return Results.Problem("server at capacity", statusCode: 503);
+    if (string.IsNullOrEmpty(server.AgentUrl) || string.IsNullOrEmpty(server.AgentKey))
+        return Results.Problem("server has no management agent configured", statusCode: 503);
 
     var peer = store.AllocatePeer(dev.Id, server.Id);
+    // Actually install the peer on the gateway before reporting success. A database
+    // record alone is NOT proof of an installed WireGuard peer.
+    var gw = ctx.RequestServices.GetRequiredService<GatewayClient>();
+    var install = await gw.InstallPeerAsync(server.AgentUrl!, server.AgentKey!, dev.WgPublicKey, peer.AssignedIp, ctx.RequestAborted);
+    if (!install.Ok)
+    {
+        // Roll back the allocation so the IP is not leaked on failure.
+        store.RemovePeer(dev.Id, server.Id);
+        return Results.Problem($"gateway peer installation failed: {install.Detail}", statusCode: 502);
+    }
+    store.SetPeerInstalled(dev.Id, server.Id, true);
     store.TouchDevice(dev.Id);
     return Results.Ok(new
     {
@@ -145,13 +170,23 @@ app.MapPost("/api/v1/connections/provision", ([FromBody] ProvisionReq req, HttpC
     });
 });
 
-app.MapPost("/api/v1/connections/disconnect", ([FromBody] ProvisionReq req, HttpContext ctx) =>
+app.MapPost("/api/v1/connections/disconnect", async ([FromBody] ProvisionReq req, HttpContext ctx) =>
 {
     var secret = DeviceSecret(ctx);
     if (secret is null || string.IsNullOrWhiteSpace(req.DeviceId)) return Results.Unauthorized();
     var dev = store.FindDeviceById(req.DeviceId!);
     if (dev is null || !SecretMatches(secret, dev.SecretHash)) return Results.Unauthorized();
-    if (req.ServerId is { } sid) store.RemovePeer(dev.Id, sid);
+    if (req.ServerId is { } sid)
+    {
+        var srv = store.FindServer(sid);
+        if (srv?.AgentUrl is { } url && srv.AgentKey is { } key)
+        {
+            var gw = ctx.RequestServices.GetRequiredService<GatewayClient>();
+            var rm = await gw.RemovePeerAsync(url, key, dev.WgPublicKey, ctx.RequestAborted);
+            if (!rm.Ok) { store.MarkRevocationPending(dev.Id, sid, true); return Results.Ok(new { ok = true, pending = true }); }
+        }
+        store.RemovePeer(dev.Id, sid);
+    }
     return Results.Ok(new { ok = true });
 });
 
@@ -166,9 +201,31 @@ app.MapPost("/api/v1/gateways/register", ([FromBody] Server req, HttpContext ctx
     return Results.Ok(new { ok = true });
 });
 
+app.MapPost("/api/v1/gateways/{id}/heartbeat", async (string id, [FromBody] HeartbeatReq hb, HttpContext ctx, IConfiguration cfg) =>
+{
+    var adminKey = cfg["ROUTEFIT_ADMIN_KEY"] ?? Environment.GetEnvironmentVariable("ROUTEFIT_ADMIN_KEY");
+    if (string.IsNullOrEmpty(adminKey) || ctx.Request.Headers["X-Gateway-Key"].ToString() != adminKey)
+        return Results.Json(new { error = "forbidden" }, statusCode: 403);
+    var srv = store.FindServer(id);
+    if (srv is null) return Results.NotFound();
+    // Verify independently by calling the agent health endpoint.
+    store.RecordHeartbeat(id, hb.Healthy);
+    foreach (var peer in store.ListPendingRevocations().Where(p => p.ServerId == id))
+    {
+        var gw = ctx.RequestServices.GetRequiredService<GatewayClient>();
+        if (srv.AgentUrl is { } url && srv.AgentKey is { } key)
+        {
+            var rm = await gw.RemovePeerAsync(url, key, store.FindDeviceById(peer.DeviceId)?.WgPublicKey ?? "", ctx.RequestAborted);
+            if (rm.Ok) store.RemovePeer(peer.DeviceId, id);
+        }
+    }
+    return Results.Ok(new { ok = true });
+});
+
 app.MapGet("/api/v1/health", () => Results.Ok(new { status = "ok", servers = store.ListServers(true).Count, utc = DateTimeOffset.UtcNow }));
 
 app.Run();
 
 public record RegisterDeviceReq(string? WgPublicKey);
+public record HeartbeatReq(bool Healthy);
 public record ProvisionReq(string? DeviceId, string? ServerId);

@@ -24,11 +24,17 @@ public sealed record Server(
     int ActivePeers,
     int Capacity,
     DateTimeOffset LastCheckUtc,
-    bool SupportsIpv6);
+    bool SupportsIpv6,
+    string? AgentUrl = null,
+    string? AgentKey = null,
+    DateTimeOffset? LastHeartbeatUtc = null,
+    bool Maintenance = false);
 
 public sealed record Peer(
     string DeviceId,
     string ServerId,
     string AssignedIp,
     string? AssignedIpv6,
-    DateTimeOffset CreatedUtc);
+    DateTimeOffset CreatedUtc,
+    bool Installed = false,
+    bool RevocationPending = false);

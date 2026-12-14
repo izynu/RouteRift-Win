@@ -41,11 +41,17 @@ public sealed class Db
         CREATE TABLE IF NOT EXISTS servers(
             id TEXT PRIMARY KEY, name TEXT, country TEXT, city TEXT, public_endpoint TEXT,
             wg_port INTEGER, server_public_key TEXT, healthy INTEGER, active_peers INTEGER,
-            capacity INTEGER, last_check_utc TEXT, supports_ipv6 INTEGER);
+            capacity INTEGER, last_check_utc TEXT, supports_ipv6 INTEGER,
+            agent_url TEXT, agent_key TEXT, last_heartbeat_utc TEXT, maintenance INTEGER DEFAULT 0);
         CREATE TABLE IF NOT EXISTS peers(
             device_id TEXT NOT NULL, server_id TEXT NOT NULL, assigned_ip TEXT NOT NULL,
-            assigned_ipv6 TEXT NULL, created_utc TEXT NOT NULL, PRIMARY KEY(device_id, server_id));
+            assigned_ipv6 TEXT NULL, created_utc TEXT NOT NULL,
+            installed INTEGER NOT NULL DEFAULT 0, revocation_pending INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY(device_id, server_id));
         CREATE INDEX IF NOT EXISTS ix_peers_server ON peers(server_id);
+        CREATE TABLE IF NOT EXISTS server_health_history(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, server_id TEXT NOT NULL,
+            healthy INTEGER NOT NULL, at_utc TEXT NOT NULL);
         """;
         cmd.ExecuteNonQuery();
     }

@@ -1,0 +1,17 @@
+[Unit]
+Description=RouteFit gateway agent (authenticated peer management)
+After=network-online.target wg-quick@wg0.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/routefit-gateway/agent.py
+Environment=ROUTEFIT_AGENT_BIND=127.0.0.1
+Environment=ROUTEFIT_AGENT_PORT=8099
+Restart=on-failure
+NoNewPrivileges=false
+PrivateTmp=true
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
