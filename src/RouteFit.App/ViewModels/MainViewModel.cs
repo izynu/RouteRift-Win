@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Threading;
 using RouteFit.App.Services;
 using RouteFit.Core;
+using RouteFit.Core.Providers;
 
 namespace RouteFit.App.ViewModels;
 
@@ -33,6 +34,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         UpdateCommand = new RelayCommand(async () => await CheckUpdateAsync());
         UninstallCommand = new RelayCommand(async () => await UninstallAsync());
         ImportCommand = new RelayCommand(async () => await ImportFromPathAsync(_importPath));
+        OpenVpnBookCommand = new RelayCommand(async () => await OpenVpnBookAsync());
         SelectEndpointCommand = new RelayCommand(async () => await SelectEndpointsAsync());
         _tick.Tick += (_, _) => { if (IsConnected) OnPropertyChanged(nameof(Elapsed)); };
         _tick.Start();
@@ -120,11 +122,15 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public ICommand UpdateCommand { get; }
     public ICommand UninstallCommand { get; }
     public ICommand ImportCommand { get; }
+    public ICommand OpenVpnBookCommand { get; }
+    private readonly ProviderRegistry _providers = ProviderRegistry.CreateDefault();
+    public System.Collections.ObjectModel.ObservableCollection<ProviderRow> Providers { get; } = new();
     public ICommand SelectEndpointCommand { get; }
 
     public async Task InitialiseAsync()
     {
         LoadEndpoints();
+        await LoadProvidersAsync();
         await RefreshAsync();
     }
 
@@ -255,6 +261,31 @@ public sealed class MainViewModel : INotifyPropertyChanged
             System.Diagnostics.Process.Start(psi)?.WaitForExit(4000);
         }
         catch { }
+    }
+
+    private async Task LoadProvidersAsync()
+    {
+        Providers.Clear();
+        foreach (var p in _providers.All)
+        {
+            try
+            {
+                var info = await p.GetProviderInfoAsync();
+                Providers.Add(new ProviderRow(p.Id, info.DisplayName, info.Operator, info.RequiresAccount, info.LimitationNote));
+            }
+            catch { /* isolate broken provider */ }
+        }
+    }
+
+    private Task OpenVpnBookAsync()
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(VpnBookProvider.OfficialUrl) { UseShellExecute = true });
+            StatusMessage = "Opened the official VPNBook page. Download a WireGuard config, then import it below.";
+        }
+        catch (Exception ex) { StatusMessage = $"Could not open browser: {ex.Message}"; }
+        return Task.CompletedTask;
     }
 
     public async Task ImportFromPathAsync(string path)
@@ -401,3 +432,5 @@ public sealed class RelayCommand : ICommand
     }
     public event EventHandler? CanExecuteChanged;
 }
+
+public sealed record ProviderRow(string Id, string Name, string Operator, bool RequiresAccount, string Limitation);

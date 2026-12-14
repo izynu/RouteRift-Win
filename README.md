@@ -63,6 +63,24 @@ on Windows 11, not mockups).
   <img src="docs/screenshots/settings.png" alt="RouteFit settings and updates" width="404">
 </p>
 
+## How RouteFit works at ₹0 (no account, no server)
+
+RouteFit is a **free VPN client**, not a hosted VPN. It ships a modular provider
+system (`src/RouteFit.Core/Providers`):
+
+- **BYO WireGuard (default, works now):** import any WireGuard `.conf`. Fully local,
+  no account, no cost. Private keys stay on your device.
+- **VPNBook guide-import (free, no account):** open the official VPNBook page, download
+  a free WireGuard config, and import it. VPNBook's credentials are **shared by all
+  users**, so there is no per-device security; RouteFit warns you. RouteFit does not
+  scrape or automate VPNBook.
+- **RouteFit-hosted (future):** anonymous per-device provisioning works once you deploy
+  the included backend and a gateway (`docs/INFRASTRUCTURE_DEPLOYMENT.md`).
+
+No free provider offers a documented, authorized, fully automated anonymous
+provisioning API at zero cost. RouteFit states this honestly instead of faking one.
+See `docs/FREE_VPN_PROVIDER_RESEARCH.md` and `docs/PROVIDER_COMPARISON.md`.
+
 ## Current status (important)
 
 RouteFit is **not** an operating VPN provider yet. No RouteFit VPN gateways are
