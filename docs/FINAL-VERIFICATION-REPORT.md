@@ -93,3 +93,11 @@ Still requiring a REAL VPN server to verify end-to-end: an actual WireGuard
 handshake, traffic routing through the tunnel, exit-IP change confirmation, and
 DNS restoration after a live connect. The code path is exercised to the point of
 endpoint reachability; a reachable server is the only remaining input.
+
+## Installer + uninstall on real Windows (v1.2.1 test build)
+- Installer `/S` completes (exit 0) — was fixed to use `curl --max-time` for the
+  WireGuard download so a slow network can never hang the install.
+- Installs app + service; service auto-starts (Running); uninstaller present;
+  per-user desktop and start-menu shortcuts created.
+- Uninstaller `/S` completes (exit 0); removes Program Files, the service, the
+  shortcut, and leaves 0 RouteFit firewall rules. Unrelated config untouched.

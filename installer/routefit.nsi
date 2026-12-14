@@ -55,13 +55,22 @@ Section "WireGuard Runtime" SecWireGuard
     DetailPrint "Installing WireGuard for Windows (required runtime)..."
     InitPluginsDir
     StrCpy $0 "$PLUGINSDIR\wireguard-installer.exe"
-    nsExec::ExecToLog 'powershell -NoProfile -Command "try { Invoke-WebRequest -UseBasicParsing -Uri https://download.wireguard.com/windows-client/wireguard-installer.exe -OutFile ''$0'' } catch { exit 1 }"'
+    ; Use curl.exe (present on Windows 10 1803+) with a hard timeout so the
+    ; installer can never hang on a slow network. curl is not an interactive
+    ; shell download, and --max-time bounds it.
+    nsExec::ExecToLog 'curl.exe -fsSL --max-time 60 -o "$0" https://download.wireguard.com/windows-client/wireguard-installer.exe'
     Pop $1
-    IfFileExists "$0" 0 wg_failed
+    IfFileExists "$0" wg_have
+      Goto wg_failed
+    wg_have:
+      ; The official wireguard-installer.exe is an EXE that accepts /S silently.
       ExecWait '"$0" /S'
-      DetailPrint "WireGuard installer exited"
+      DetailPrint "WireGuard install step completed"
+      Goto wg_done
     wg_failed:
-      MessageBox MB_OK|MB_ICONEXCLAMATION "WireGuard for Windows could not be downloaded automatically. Install it from https://www.wireguard.com/install/ and import your configuration."
+      ; Non-fatal: RouteFit still installs; the app locates WireGuard if present
+      ; and otherwise guides the user to install it. Never block the install.
+      DetailPrint "WireGuard runtime not auto-installed; user will be guided."
   wg_done:
 SectionEnd
 
