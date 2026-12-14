@@ -71,7 +71,10 @@ jobs:
         run: |
           Write-Host "workspace=$env:GITHUB_WORKSPACE"
           Get-ChildItem -File | Where-Object { $_.Name -match '\.(exe|zip|txt)$' } | ForEach-Object { Write-Host "$($_.Name) $($_.Length)" }
-          if (-not (Test-Path "RouteFit-Setup-x64.exe")) { Write-Host "::error::installer missing at workspace root"; exit 1 }
+          if (-not (Test-Path "RouteFit-Setup-x64.exe")) {
+            Get-ChildItem -Recurse -Filter RouteFit-Setup-x64.exe | ForEach-Object { Write-Host "found at $($_.FullName)" }
+            Write-Host "::error::installer missing at workspace root"; exit 1
+          }
       - name: Create or update release
         shell: bash
         env:
