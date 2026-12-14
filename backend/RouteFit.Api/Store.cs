@@ -2,7 +2,7 @@ using Microsoft.Data.Sqlite;
 
 namespace RouteFit.Api;
 
-/// <summary>Repository methods over SQLite. All parameters are bound; no string interpolation of input.</summary>
+/// <summary>Repository over SQLite. All parameters bound; no input interpolation.</summary>
 public sealed class Store
 {
     private readonly Db _db;
@@ -11,91 +11,46 @@ public sealed class Store
     private static string Ts(DateTimeOffset d) => d.UtcDateTime.ToString("o");
     private static DateTimeOffset ParseTs(string s) => DateTimeOffset.Parse(s, null, System.Globalization.DateTimeStyles.RoundtripKind);
 
-    // ---- users ----
-    public User? FindUserByEmail(string email)
+    // ---- devices (anonymous) ----
+    public Device? FindDeviceById(string id)
     {
         using var c = _db.Open();
         using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT id,email,password_hash,password_salt,created_utc,plan,plan_expires_utc FROM users WHERE email=@e";
-        cmd.Parameters.AddWithValue("@e", email.ToLowerInvariant());
+        cmd.CommandText = "SELECT id,wg_public_key,secret_hash,created_utc,last_seen_utc,revoked FROM devices WHERE id=@i";
+        cmd.Parameters.AddWithValue("@i", id);
         using var r = cmd.ExecuteReader();
-        return r.Read() ? MapUser(r) : null;
+        return r.Read() ? Map(r) : null;
     }
 
-    public User? FindUser(string id)
+    public Device? FindDeviceByPubKey(string pub)
     {
         using var c = _db.Open();
         using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT id,email,password_hash,password_salt,created_utc,plan,plan_expires_utc FROM users WHERE id=@id";
-        cmd.Parameters.AddWithValue("@id", id);
+        cmd.CommandText = "SELECT id,wg_public_key,secret_hash,created_utc,last_seen_utc,revoked FROM devices WHERE wg_public_key=@k";
+        cmd.Parameters.AddWithValue("@k", pub);
         using var r = cmd.ExecuteReader();
-        return r.Read() ? MapUser(r) : null;
+        return r.Read() ? Map(r) : null;
     }
 
-    public void CreateUser(User u)
-    {
-        using var c = _db.Open();
-        using var cmd = c.CreateCommand();
-        cmd.CommandText = "INSERT INTO users(id,email,password_hash,password_salt,created_utc,plan,plan_expires_utc) VALUES(@i,@e,@h,@s,@c,@p,@x)";
-        cmd.Parameters.AddWithValue("@i", u.Id);
-        cmd.Parameters.AddWithValue("@e", u.Email.ToLowerInvariant());
-        cmd.Parameters.AddWithValue("@h", u.PasswordHash);
-        cmd.Parameters.AddWithValue("@s", u.PasswordSalt);
-        cmd.Parameters.AddWithValue("@c", Ts(u.CreatedUtc));
-        cmd.Parameters.AddWithValue("@p", u.Plan);
-        cmd.Parameters.AddWithValue("@x", u.PlanExpiresUtc is { } e ? Ts(e) : DBNull.Value);
-        cmd.ExecuteNonQuery();
-    }
-
-    private static User MapUser(SqliteDataReader r) => new(
-        r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), ParseTs(r.GetString(4)),
-        r.GetString(5), r.IsDBNull(6) ? null : ParseTs(r.GetString(6)));
-
-    // ---- devices ----
     public void CreateDevice(Device d)
     {
         using var c = _db.Open();
         using var cmd = c.CreateCommand();
-        cmd.CommandText = "INSERT INTO devices(id,user_id,name,wg_public_key,created_utc,last_seen_utc,revoked) VALUES(@i,@u,@n,@k,@c,@s,0)";
+        cmd.CommandText = "INSERT INTO devices(id,wg_public_key,secret_hash,created_utc,last_seen_utc,revoked) VALUES(@i,@k,@s,@c,@s2,0)";
         cmd.Parameters.AddWithValue("@i", d.Id);
-        cmd.Parameters.AddWithValue("@u", d.UserId);
-        cmd.Parameters.AddWithValue("@n", d.Name);
         cmd.Parameters.AddWithValue("@k", d.WgPublicKey);
+        cmd.Parameters.AddWithValue("@s", d.SecretHash);
         cmd.Parameters.AddWithValue("@c", Ts(d.CreatedUtc));
-        cmd.Parameters.AddWithValue("@s", Ts(d.LastSeenUtc));
+        cmd.Parameters.AddWithValue("@s2", Ts(d.LastSeenUtc));
         cmd.ExecuteNonQuery();
     }
 
-    public List<Device> ListDevices(string userId)
+    public void RevokeDevice(string id)
     {
         using var c = _db.Open();
         using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT id,user_id,name,wg_public_key,created_utc,last_seen_utc,revoked FROM devices WHERE user_id=@u ORDER BY created_utc";
-        cmd.Parameters.AddWithValue("@u", userId);
-        using var r = cmd.ExecuteReader();
-        var list = new List<Device>();
-        while (r.Read()) list.Add(new Device(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), ParseTs(r.GetString(4)), ParseTs(r.GetString(5)), r.GetInt32(6) != 0));
-        return list;
-    }
-
-    public Device? FindDevice(string id, string userId)
-    {
-        using var c = _db.Open();
-        using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT id,user_id,name,wg_public_key,created_utc,last_seen_utc,revoked FROM devices WHERE id=@i AND user_id=@u";
+        cmd.CommandText = "UPDATE devices SET revoked=1 WHERE id=@i";
         cmd.Parameters.AddWithValue("@i", id);
-        cmd.Parameters.AddWithValue("@u", userId);
-        using var r = cmd.ExecuteReader();
-        return r.Read() ? new Device(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), ParseTs(r.GetString(4)), ParseTs(r.GetString(5)), r.GetInt32(6) != 0) : null;
-    }
-
-    public void RevokeDevice(string id, string userId)
-    {
-        using var c = _db.Open();
-        using var cmd = c.CreateCommand();
-        cmd.CommandText = "UPDATE devices SET revoked=1 WHERE id=@i AND user_id=@u";
-        cmd.Parameters.AddWithValue("@i", id);
-        cmd.Parameters.AddWithValue("@u", userId);
         cmd.ExecuteNonQuery();
     }
 
@@ -109,14 +64,8 @@ public sealed class Store
         cmd.ExecuteNonQuery();
     }
 
-    public int CountActiveDevices(string userId)
-    {
-        using var c = _db.Open();
-        using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT COUNT(*) FROM devices WHERE user_id=@u AND revoked=0";
-        cmd.Parameters.AddWithValue("@u", userId);
-        return Convert.ToInt32(cmd.ExecuteScalar());
-    }
+    private static Device Map(SqliteDataReader r) => new(
+        r.GetString(0), r.GetString(1), r.GetString(2), ParseTs(r.GetString(3)), ParseTs(r.GetString(4)), r.GetInt32(5) != 0);
 
     // ---- servers ----
     public void UpsertServer(Server s)
@@ -175,7 +124,7 @@ public sealed class Store
         return r.Read() ? new Peer(r.GetString(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3), ParseTs(r.GetString(4))) : null;
     }
 
-    /// <summary>Allocates the next free 10.66.0.x IP for a server and records the peer.</summary>
+    /// <summary>Allocates the next free 10.66.0.x IP for a server; idempotent per device.</summary>
     public Peer AllocatePeer(string deviceId, string serverId)
     {
         var existing = FindPeer(deviceId, serverId);
@@ -193,8 +142,7 @@ public sealed class Store
             while (r.Read())
             {
                 var ip = r.GetString(0);
-                var last = ip.Split('.').Last();
-                if (int.TryParse(last, out var n)) used.Add(n);
+                if (int.TryParse(ip.Split('.').Last(), out var n)) used.Add(n);
             }
         }
         int next = 2;
@@ -233,38 +181,5 @@ public sealed class Store
         cmd.CommandText = "SELECT COUNT(*) FROM peers WHERE server_id=@s";
         cmd.Parameters.AddWithValue("@s", serverId);
         return Convert.ToInt32(cmd.ExecuteScalar());
-    }
-
-    // ---- refresh tokens ----
-    public void SaveRefresh(RefreshToken t)
-    {
-        using var c = _db.Open();
-        using var cmd = c.CreateCommand();
-        cmd.CommandText = "INSERT INTO refresh_tokens(token_hash,user_id,device_id,expires_utc,revoked_utc) VALUES(@h,@u,@d,@e,NULL)";
-        cmd.Parameters.AddWithValue("@h", t.TokenHash);
-        cmd.Parameters.AddWithValue("@u", t.UserId);
-        cmd.Parameters.AddWithValue("@d", t.DeviceId);
-        cmd.Parameters.AddWithValue("@e", Ts(t.ExpiresUtc));
-        cmd.ExecuteNonQuery();
-    }
-
-    public RefreshToken? FindRefresh(string hash)
-    {
-        using var c = _db.Open();
-        using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT token_hash,user_id,device_id,expires_utc,revoked_utc FROM refresh_tokens WHERE token_hash=@h";
-        cmd.Parameters.AddWithValue("@h", hash);
-        using var r = cmd.ExecuteReader();
-        return r.Read() ? new RefreshToken(r.GetString(0), r.GetString(1), r.GetString(2), ParseTs(r.GetString(3)), r.IsDBNull(4) ? null : ParseTs(r.GetString(4))) : null;
-    }
-
-    public void RevokeRefresh(string hash)
-    {
-        using var c = _db.Open();
-        using var cmd = c.CreateCommand();
-        cmd.CommandText = "UPDATE refresh_tokens SET revoked_utc=@r WHERE token_hash=@h";
-        cmd.Parameters.AddWithValue("@h", hash);
-        cmd.Parameters.AddWithValue("@r", Ts(DateTimeOffset.UtcNow));
-        cmd.ExecuteNonQuery();
     }
 }

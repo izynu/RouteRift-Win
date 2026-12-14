@@ -1,22 +1,13 @@
 namespace RouteFit.Api;
 
-// Domain records. The backend stores users, devices, servers, and peer public keys.
-// It never stores client WireGuard private keys.
-
-public sealed record User(
-    string Id,
-    string Email,
-    string PasswordHash,
-    string PasswordSalt,
-    DateTimeOffset CreatedUtc,
-    string Plan,
-    DateTimeOffset? PlanExpiresUtc);
+// Anonymous device-centric model. No email, password, or user account is stored.
+// A device proves itself with an opaque secret (returned once at registration,
+// stored only as a hash here). The WireGuard private key never reaches the backend.
 
 public sealed record Device(
     string Id,
-    string UserId,
-    string Name,
     string WgPublicKey,
+    string SecretHash,
     DateTimeOffset CreatedUtc,
     DateTimeOffset LastSeenUtc,
     bool Revoked);
@@ -41,16 +32,3 @@ public sealed record Peer(
     string AssignedIp,
     string? AssignedIpv6,
     DateTimeOffset CreatedUtc);
-
-public sealed record RefreshToken(
-    string TokenHash,
-    string UserId,
-    string DeviceId,
-    DateTimeOffset ExpiresUtc,
-    DateTimeOffset? RevokedUtc);
-
-public sealed record ServerUpdate(
-    bool Healthy,
-    int ActivePeers,
-    bool SupportsIpv6,
-    DateTimeOffset LastCheckUtc);

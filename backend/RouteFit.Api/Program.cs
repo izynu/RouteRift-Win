@@ -1,167 +1,102 @@
-using System.Security.Claims;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Mvc;
 using RouteFit.Api;
 
+// RouteFit control plane (anonymous per-device provisioning).
+// No email, no password, no account. A device registers its PUBLIC WireGuard key
+// and receives an opaque secret; it then provisions using that secret. The client
+// private key never reaches this server. No raw IP is stored; rate limiting uses a
+// short-lived keyed hash of the IP held only in memory.
+
 var builder = WebApplication.CreateBuilder(args);
 
-var dataDir = builder.Configuration["ROUTEFIT_DATA_DIR"]
-    ?? Path.Combine(AppContext.BaseDirectory, "data");
+var dataDir = builder.Configuration["ROUTEFIT_DATA_DIR"] ?? Path.Combine(AppContext.BaseDirectory, "data");
 Directory.CreateDirectory(dataDir);
-var signingKey = builder.Configuration["ROUTEFIT_JWT_KEY"]
-    ?? Environment.GetEnvironmentVariable("ROUTEFIT_JWT_KEY")
-    ?? "dev-only-insecure-signing-key-change-me-0123456789";
-if (builder.Environment.IsProduction() && signingKey.StartsWith("dev-only"))
-    throw new InvalidOperationException("ROUTEFIT_JWT_KEY must be set in production");
+var rateKey = builder.Configuration["ROUTEFIT_RATE_KEY"] ?? Environment.GetEnvironmentVariable("ROUTEFIT_RATE_KEY")
+    ?? Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
 
 var db = new Db(Path.Combine(dataDir, "routefit.db"));
 db.Migrate();
 var store = new Store(db);
-var tokens = new Tokens(signingKey);
 
 builder.Services.AddSingleton(db);
 builder.Services.AddSingleton(store);
-builder.Services.AddSingleton(tokens);
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(o =>
-    {
-        o.TokenValidationParameters = tokens.ValidationParameters;
-        o.MapInboundClaims = false;
-    });
-builder.Services.AddAuthorization();
 
 var app = builder.Build();
-app.UseAuthentication();
-app.UseAuthorization();
 
-// Lightweight in-memory rate limiter for auth endpoints (per IP).
-var authHits = new System.Collections.Concurrent.ConcurrentDictionary<string, (int Count, DateTimeOffset Window)>();
-bool AuthRateLimited(HttpContext ctx, int max = 20, int seconds = 60)
+// ---- anonymous, keyed rate limiter (no raw IP retained) ----
+var hits = new System.Collections.Concurrent.ConcurrentDictionary<string, (int Count, DateTimeOffset Window)>();
+string KeyedIp(HttpContext ctx)
 {
     var ip = ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+    return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rateKey + "|" + ip)))[..24];
+}
+bool Limited(HttpContext ctx, int max = 30, int seconds = 60)
+{
+    var key = KeyedIp(ctx);
     var now = DateTimeOffset.UtcNow;
-    var e = authHits.AddOrUpdate(ip, (1, now), (_, old) =>
+    var e = hits.AddOrUpdate(key, (1, now), (_, old) =>
         (now - old.Window).TotalSeconds > seconds ? (1, now) : (old.Count + 1, old.Window));
     return e.Count > max;
 }
 
-static string? UserId(ClaimsPrincipal p) => p.FindFirst("sub")?.Value ?? p.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-static string? DeviceId(ClaimsPrincipal p) => p.FindFirst("device")?.Value;
-
-static bool IsValidBase64Key(string? s)
+static bool ValidKey(string? s)
 {
     if (string.IsNullOrWhiteSpace(s)) return false;
     try { return Convert.FromBase64String(s).Length == 32; } catch { return false; }
 }
 
-const int MaxDevices = 5;
+static string NewSecret() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+static string HashSecret(string s) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(s)));
 
-// ---------------- auth ----------------
-app.MapPost("/api/v1/auth/register", ([FromBody] RegisterReq req, HttpContext ctx) =>
+// Constant-time compare for secrets.
+static bool SecretMatches(string provided, string storedHash)
 {
-    if (AuthRateLimited(ctx)) return Results.StatusCode(429);
-    if (string.IsNullOrWhiteSpace(req.Email) || !req.Email.Contains('@')) return Results.BadRequest(new { error = "invalid email" });
-    if (store.FindUserByEmail(req.Email) is not null) return Results.Conflict(new { error = "email already registered" });
-    try
-    {
-        var (hash, salt) = Passwords.Hash(req.Password);
-        var user = new User(Guid.NewGuid().ToString("N"), req.Email, hash, salt, DateTimeOffset.UtcNow, "free", null);
-        store.CreateUser(user);
-        return Results.Ok(new { id = user.Id, email = user.Email, plan = user.Plan });
-    }
-    catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
+    var a = Encoding.UTF8.GetBytes(HashSecret(provided));
+    var b = Encoding.UTF8.GetBytes(storedHash);
+    return CryptographicOperations.FixedTimeEquals(a, b);
+}
+
+string? DeviceSecret(HttpContext ctx)
+{
+    var h = ctx.Request.Headers["Authorization"].ToString();
+    return h.StartsWith("Device ", StringComparison.OrdinalIgnoreCase) ? h[7..].Trim() : null;
+}
+
+// ---------------- device registration (anonymous) ----------------
+app.MapPost("/api/v1/devices", ([FromBody] RegisterDeviceReq req, HttpContext ctx) =>
+{
+    if (Limited(ctx)) return Results.StatusCode(429);
+    if (!ValidKey(req.WgPublicKey)) return Results.BadRequest(new { error = "wgPublicKey must be base64 32 bytes" });
+    var existing = store.FindDeviceByPubKey(req.WgPublicKey!);
+    if (existing is not null && !existing.Revoked)
+        return Results.Conflict(new { error = "device already registered", deviceId = existing.Id });
+    var secret = NewSecret();
+    var device = new Device(Guid.NewGuid().ToString("N"), req.WgPublicKey!, HashSecret(secret),
+        DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, false);
+    store.CreateDevice(device);
+    // The secret is returned once and stored only as a hash.
+    return Results.Ok(new { deviceId = device.Id, deviceSecret = secret });
 });
 
-app.MapPost("/api/v1/auth/login", ([FromBody] LoginReq req, HttpContext ctx) =>
+app.MapDelete("/api/v1/devices/{id}", (string id, HttpContext ctx) =>
 {
-    if (AuthRateLimited(ctx)) return Results.StatusCode(429);
-    var user = store.FindUserByEmail(req.Email ?? "");
-    if (user is null || !Passwords.Verify(req.Password ?? "", user.PasswordHash, user.PasswordSalt))
-        return Results.Json(new { error = "invalid credentials" }, statusCode: 401);
-    if (!IsValidBase64Key(req.DevicePublicKey)) return Results.BadRequest(new { error = "devicePublicKey must be a base64 32-byte WireGuard key" });
-    var device = new Device(Guid.NewGuid().ToString("N"), user.Id, req.DeviceName ?? "Windows device", req.DevicePublicKey!, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, false);
-    var existing = store.ListDevices(user.Id).FirstOrDefault(d => !d.Revoked && d.WgPublicKey == req.DevicePublicKey);
-    if (existing is not null) device = existing;
-    else
-    {
-        if (store.CountActiveDevices(user.Id) >= MaxDevices) return Results.Conflict(new { error = $"device limit reached ({MaxDevices})" });
-        store.CreateDevice(device);
-    }
-    var (raw, hash) = tokens.CreateRefreshToken();
-    store.SaveRefresh(new RefreshToken(hash, user.Id, device.Id, DateTimeOffset.UtcNow + tokens.RefreshLifetime, null));
-    return Results.Ok(new
-    {
-        accessToken = tokens.CreateAccessToken(user.Id, device.Id),
-        refreshToken = raw,
-        deviceId = device.Id,
-        expiresIn = (int)tokens.AccessLifetime.TotalSeconds,
-    });
-});
-
-app.MapPost("/api/v1/auth/refresh", ([FromBody] RefreshReq req) =>
-{
-    if (string.IsNullOrWhiteSpace(req.RefreshToken)) return Results.BadRequest(new { error = "missing refreshToken" });
-    var hash = Tokens.HashRefresh(req.RefreshToken);
-    var rt = store.FindRefresh(hash);
-    if (rt is null || rt.RevokedUtc is not null || rt.ExpiresUtc < DateTimeOffset.UtcNow)
-        return Results.Json(new { error = "invalid refresh token" }, statusCode: 401);
-    store.RevokeRefresh(hash);
-    var (raw, newHash) = tokens.CreateRefreshToken();
-    store.SaveRefresh(new RefreshToken(newHash, rt.UserId, rt.DeviceId, DateTimeOffset.UtcNow + tokens.RefreshLifetime, null));
-    return Results.Ok(new { accessToken = tokens.CreateAccessToken(rt.UserId, rt.DeviceId), refreshToken = raw, expiresIn = (int)tokens.AccessLifetime.TotalSeconds });
-});
-
-app.MapPost("/api/v1/auth/logout", (HttpContext ctx) =>
-{
-    var raw = ctx.Request.Headers["X-Refresh-Token"].ToString();
-    if (!string.IsNullOrWhiteSpace(raw)) store.RevokeRefresh(Tokens.HashRefresh(raw));
+    var secret = DeviceSecret(ctx);
+    var dev = store.FindDeviceById(id);
+    if (dev is null || secret is null || !SecretMatches(secret, dev.SecretHash)) return Results.NotFound();
+    store.RevokeDevice(id);
     return Results.Ok(new { ok = true });
 });
-
-// ---------------- account ----------------
-app.MapGet("/api/v1/account", (ClaimsPrincipal p) =>
-{
-    var uid = UserId(p); if (uid is null) return Results.Unauthorized();
-    var u = store.FindUser(uid); if (u is null) return Results.Unauthorized();
-    return Results.Ok(new { id = u.Id, email = u.Email, plan = u.Plan, planExpires = u.PlanExpiresUtc, deviceCount = store.CountActiveDevices(uid), deviceLimit = MaxDevices });
-}).RequireAuthorization();
-
-app.MapGet("/api/v1/subscription", (ClaimsPrincipal p) =>
-{
-    var uid = UserId(p); if (uid is null) return Results.Unauthorized();
-    var u = store.FindUser(uid); if (u is null) return Results.Unauthorized();
-    return Results.Ok(new { plan = u.Plan, expires = u.PlanExpiresUtc, billingEnabled = false });
-}).RequireAuthorization();
-
-app.MapGet("/api/v1/plans", () => Results.Ok(new[]
-{
-    new { id = "free", name = "Free", devices = MaxDevices, price = 0, currency = "USD", billing = "disabled-in-pilot" }
-}));
-
-// ---------------- devices ----------------
-app.MapGet("/api/v1/devices", (ClaimsPrincipal p) =>
-{
-    var uid = UserId(p); if (uid is null) return Results.Unauthorized();
-    return Results.Ok(store.ListDevices(uid).Where(d => !d.Revoked).Select(d => new { d.Id, d.Name, d.CreatedUtc, d.LastSeenUtc }));
-}).RequireAuthorization();
-
-app.MapDelete("/api/v1/devices/{id}", (string id, ClaimsPrincipal p) =>
-{
-    var uid = UserId(p); if (uid is null) return Results.Unauthorized();
-    if (store.FindDevice(id, uid) is null) return Results.NotFound();
-    store.RevokeDevice(id, uid);
-    return Results.Ok(new { ok = true });
-}).RequireAuthorization();
 
 // ---------------- servers / locations ----------------
-app.MapGet("/api/v1/servers", () =>
-    Results.Ok(store.ListServers(healthyOnly: true).Select(PublicServer)));
+app.MapGet("/api/v1/servers", () => Results.Ok(store.ListServers(healthyOnly: true).Select(PublicServer)));
 
 app.MapGet("/api/v1/locations", () =>
 {
     var locs = store.ListServers(healthyOnly: true)
         .GroupBy(s => (s.Country, s.City))
-        .Select(g => new { country = g.Key.Country, city = g.Key.City, servers = g.Count(), minCapacityFree = g.Max(s => s.Capacity - s.ActivePeers) });
+        .Select(g => new { country = g.Key.Country, city = g.Key.City, servers = g.Count(), freeCapacity = g.Max(s => s.Capacity - s.ActivePeers) });
     return Results.Ok(locs);
 });
 
@@ -178,19 +113,25 @@ static object PublicServer(Server s) => new
 };
 
 // ---------------- provisioning ----------------
-app.MapPost("/api/v1/connections/provision", ([FromBody] ProvisionReq req, ClaimsPrincipal p) =>
+app.MapPost("/api/v1/connections/provision", ([FromBody] ProvisionReq req, HttpContext ctx) =>
 {
-    var uid = UserId(p); if (uid is null) return Results.Unauthorized();
-    var devId = DeviceId(p); if (devId is null) return Results.Unauthorized();
-    var device = store.FindDevice(devId, uid);
-    if (device is null || device.Revoked) return Results.Json(new { error = "device revoked or unknown" }, statusCode: 403);
+    if (Limited(ctx, max: 60)) return Results.StatusCode(429);
+    var secret = DeviceSecret(ctx);
+    if (secret is null) return Results.Unauthorized();
+    // Identify the device by secret across ids is not possible; the client also
+    // sends its deviceId so we can verify the secret against that record.
+    if (string.IsNullOrWhiteSpace(req.DeviceId)) return Results.BadRequest(new { error = "deviceId required" });
+    var dev = store.FindDeviceById(req.DeviceId!);
+    if (dev is null || dev.Revoked || !SecretMatches(secret, dev.SecretHash))
+        return Results.Json(new { error = "unknown or revoked device" }, statusCode: 403);
+
     var server = req.ServerId is { } sid ? store.FindServer(sid) : store.ListServers(healthyOnly: true).FirstOrDefault();
-    if (server is null) return Results.Problem("no healthy server available", statusCode: 503);
+    if (server is null) return Results.Problem("no VPN server is currently available", statusCode: 503);
     if (!server.Healthy) return Results.Problem("selected server is unhealthy", statusCode: 503);
     if (server.ActivePeers >= server.Capacity) return Results.Problem("server at capacity", statusCode: 503);
 
-    var peer = store.AllocatePeer(devId, server.Id);
-    store.TouchDevice(devId);
+    var peer = store.AllocatePeer(dev.Id, server.Id);
+    store.TouchDevice(dev.Id);
     return Results.Ok(new
     {
         serverId = server.Id,
@@ -202,15 +143,17 @@ app.MapPost("/api/v1/connections/provision", ([FromBody] ProvisionReq req, Claim
         allowedIps = "0.0.0.0/0, ::/0",
         mtu = 1420,
     });
-}).RequireAuthorization();
+});
 
-app.MapPost("/api/v1/connections/disconnect", ([FromBody] ProvisionReq req, ClaimsPrincipal p) =>
+app.MapPost("/api/v1/connections/disconnect", ([FromBody] ProvisionReq req, HttpContext ctx) =>
 {
-    var uid = UserId(p); if (uid is null) return Results.Unauthorized();
-    var devId = DeviceId(p); if (devId is null) return Results.Unauthorized();
-    if (req.ServerId is { } sid) store.RemovePeer(devId, sid);
+    var secret = DeviceSecret(ctx);
+    if (secret is null || string.IsNullOrWhiteSpace(req.DeviceId)) return Results.Unauthorized();
+    var dev = store.FindDeviceById(req.DeviceId!);
+    if (dev is null || !SecretMatches(secret, dev.SecretHash)) return Results.Unauthorized();
+    if (req.ServerId is { } sid) store.RemovePeer(dev.Id, sid);
     return Results.Ok(new { ok = true });
-}).RequireAuthorization();
+});
 
 // ---------------- gateway admin ----------------
 app.MapPost("/api/v1/gateways/register", ([FromBody] Server req, HttpContext ctx, IConfiguration cfg) =>
@@ -218,17 +161,14 @@ app.MapPost("/api/v1/gateways/register", ([FromBody] Server req, HttpContext ctx
     var adminKey = cfg["ROUTEFIT_ADMIN_KEY"] ?? Environment.GetEnvironmentVariable("ROUTEFIT_ADMIN_KEY");
     if (string.IsNullOrEmpty(adminKey) || ctx.Request.Headers["X-Gateway-Key"].ToString() != adminKey)
         return Results.Json(new { error = "forbidden" }, statusCode: 403);
-    if (!IsValidBase64Key(req.ServerPublicKey)) return Results.BadRequest(new { error = "invalid serverPublicKey" });
+    if (!ValidKey(req.ServerPublicKey)) return Results.BadRequest(new { error = "invalid serverPublicKey" });
     store.UpsertServer(req with { LastCheckUtc = DateTimeOffset.UtcNow });
     return Results.Ok(new { ok = true });
 });
 
-app.MapGet("/api/v1/health", () => Results.Ok(new { status = "ok", utc = DateTimeOffset.UtcNow }));
+app.MapGet("/api/v1/health", () => Results.Ok(new { status = "ok", servers = store.ListServers(true).Count, utc = DateTimeOffset.UtcNow }));
 
 app.Run();
 
-// ---------------- request DTOs ----------------
-public record RegisterReq(string Email, string Password);
-public record LoginReq(string? Email, string? Password, string? DevicePublicKey, string? DeviceName);
-public record RefreshReq(string? RefreshToken);
-public record ProvisionReq(string? ServerId);
+public record RegisterDeviceReq(string? WgPublicKey);
+public record ProvisionReq(string? DeviceId, string? ServerId);
