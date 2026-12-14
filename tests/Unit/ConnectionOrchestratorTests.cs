@@ -41,7 +41,7 @@ file sealed class FakeDns : IDnsManager
 {
     private readonly List<string> _calls;
     public FakeDns(List<string> calls) => _calls = calls;
-    public Task<DnsSnapshot> CaptureAsync() { _calls.Add("dns-capture"); return Task.FromResult(new DnsSnapshot(new Dictionary<string,string[]>())); }
+    public Task<DnsSnapshot> CaptureAsync() { _calls.Add("dns-capture"); return Task.FromResult(DnsSnapshot.Empty); }
     public Task ApplyAsync(string s, CancellationToken ct) { _calls.Add("dns-apply"); return Task.CompletedTask; }
     public Task RestoreAsync(DnsSnapshot s, CancellationToken ct) { _calls.Add("dns-restore"); return Task.CompletedTask; }
 }

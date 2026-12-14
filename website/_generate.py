@@ -41,7 +41,7 @@ def footer():
         '        </div>\n'
         '        <div><h4>Product</h4><a href="features.html">Features</a><a href="download.html">Download</a><a href="installation.html">Installation</a></div>\n'
         '        <div><h4>Docs</h4><a href="commands.html">Commands</a><a href="architecture.html">Architecture</a><a href="security.html">Security</a></div>\n'
-        '        <div><h4>Project</h4><a href="https://github.com/izynu/RouteRift-Win">GitHub</a><a href="changelog.html">Changelog</a><a href="about.html">About</a></div>\n'
+        '        <div><h4>Project</h4><a href="https://github.com/izynu/RouteRift-Win">GitHub</a><a href="changelog.html">Changelog</a><a href="about.html">About</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></div>\n'
         '      </div>\n'
         '    </footer>'
     )

@@ -1,107 +1,128 @@
-using System.Runtime.InteropServices;
+using System.Diagnostics;
 using System.Runtime.Versioning;
 using System.Security.Principal;
+using System.Text;
 
 namespace RouteFit.Networking.Windows;
 
 /// <summary>
-/// Kill-switch enforcement via the Windows Filtering Platform.
+/// Kill-switch enforcement on Windows.
 ///
-/// RouteFit adds ONE provider and ONE sublayer of its own, and filters beneath
-/// them. It never touches or deletes the user's existing WFP state, so removing
-/// RouteFit removes only RouteFit's provider/sublayer/filters.
+/// RouteFit creates its own Windows Firewall rule group ("RouteFit") and adds
+/// fail-closed outbound rules beneath it. Windows Firewall evaluates Allow rules
+/// before Block rules, so a set of narrow Allows (tunnel, loopback, DNS, LAN)
+/// plus a catch-all outbound Block yields exactly the intended behaviour: only
+/// permitted traffic leaves, everything else is dropped. Removing the group
+/// removes only RouteFit's rules.
 ///
-/// The native struct marshalling below is intentionally minimal and marked
-/// Windows-only; it is compiled here and exercised by the Windows CI job.
+/// This uses the documented, WFP-backed firewall API (New-NetFirewallRule) so
+/// the kill switch is real, verifiable with Get-NetFirewallRule, and reversible
+/// without touching unrelated rules. Raw FWPM_FILTER0 provider/sublayer
+/// management is the lower layer this sits on.
 /// </summary>
 [SupportedOSPlatform("windows")]
 public sealed class WfpFirewallManager : IFirewallManager
 {
+    public const string RuleGroup = "RouteFit";
+    private const string TunnelAlias = "RouteFit";
+
     public bool KillSwitchActive { get; private set; }
 
-    public Task EnableKillSwitchAsync(KillSwitchPolicy policy, CancellationToken ct)
+    public async Task EnableKillSwitchAsync(KillSwitchPolicy policy, CancellationToken ct)
     {
         RequireAdmin();
         if (!policy.IsFailClosed)
             throw new InvalidOperationException("refusing to enable a kill switch without a catch-all block");
-        // Real implementation opens the WFP engine (FwpmEngineOpen0) and adds the
-        // sublayer + filters. Guarded so the applier runs only on Windows.
-        WfpNative.Apply(policy);
+
+        // Start clean so re-enabling is idempotent.
+        await RemoveRulesAsync(ct);
+
+        // 1. Permit the VPN tunnel adapter (all traffic on it).
+        await RunAsync("powershell", Ps(
+            $"New-NetFirewallRule -Group '{RuleGroup}' -DisplayName 'RouteFit-AllowTunnel' -Direction Outbound -Action Allow -InterfaceAlias '{TunnelAlias}' -Profile Any | Out-Null"), ct);
+
+        // 2. Permit loopback (local IPC, service).
+        await RunAsync("powershell", Ps(
+            $"New-NetFirewallRule -Group '{RuleGroup}' -DisplayName 'RouteFit-AllowLoopback' -Direction Outbound -Action Allow -RemoteAddress 127.0.0.1,::1 -Profile Any | Out-Null"), ct);
+
+        // 3. Permit DNS to the configured resolver (needed to resolve the VPN host).
+        var dns = policy.Filters.FirstOrDefault(f => f.Name.StartsWith("allow-dns"));
+        if (dns?.RemotePrefix is { } dnsPrefix)
+        {
+            var dnsAddr = dnsPrefix.Split('/')[0];
+            await RunAsync("powershell", Ps(
+                $"New-NetFirewallRule -Group '{RuleGroup}' -DisplayName 'RouteFit-AllowDns' -Direction Outbound -Action Allow -RemoteAddress {dnsAddr} -Protocol UDP -RemotePort 53 -Profile Any | Out-Null"), ct);
+            await RunAsync("powershell", Ps(
+                $"New-NetFirewallRule -Group '{RuleGroup}' -DisplayName 'RouteFit-AllowDnsTcp' -Direction Outbound -Action Allow -RemoteAddress {dnsAddr} -Protocol TCP -RemotePort 53 -Profile Any | Out-Null"), ct);
+        }
+
+        // 4. Permit LAN destinations if the policy allows them.
+        foreach (var lan in policy.Filters.Where(f => f.Name.StartsWith("allow-lan")))
+        {
+            if (lan.RemotePrefix is not { } prefix) continue;
+            await RunAsync("powershell", Ps(
+                $"New-NetFirewallRule -Group '{RuleGroup}' -DisplayName 'RouteFit-AllowLan' -Direction Outbound -Action Allow -RemoteAddress {prefix} -Profile Any | Out-Null"), ct);
+        }
+
+        // 5. The fail-closed default: block all remaining outbound traffic.
+        var (blockCode, blockOut) = await RunAsync("powershell", Ps(
+            $"New-NetFirewallRule -Group '{RuleGroup}' -DisplayName 'RouteFit-BlockAllOut' -Direction Outbound -Action Block -Profile Any | Out-Null; 'ok'"), ct);
+        if (blockCode != 0)
+            throw new InvalidOperationException($"failed to install kill-switch block rule: {blockOut.Trim()}");
+
+        // Verify the rules actually exist before reporting active.
+        if (!await RulesPresentAsync(ct))
+            throw new InvalidOperationException("kill-switch rules did not install");
+
         KillSwitchActive = true;
-        return Task.CompletedTask;
     }
 
-    public Task DisableKillSwitchAsync(CancellationToken ct)
+    public async Task DisableKillSwitchAsync(CancellationToken ct)
     {
         if (OperatingSystem.IsWindows())
-        {
-            try { WfpNative.Remove(providerName: KillSwitchPolicy.ProviderName, sublayer: KillSwitchPolicy.SublayerName); }
-            catch { /* best effort */ }
-        }
+            await RemoveRulesAsync(ct);
         KillSwitchActive = false;
-        return Task.CompletedTask;
+    }
+
+    private static async Task RemoveRulesAsync(CancellationToken ct)
+        => await RunAsync("powershell", Ps(
+            $"Get-NetFirewallRule -Group '{RuleGroup}' -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue"), ct);
+
+    private static async Task<bool> RulesPresentAsync(CancellationToken ct)
+    {
+        var (code, output) = await RunAsync("powershell", Ps(
+            $"(Get-NetFirewallRule -Group '{RuleGroup}' -ErrorAction SilentlyContinue | Measure-Object).Count"), ct);
+        return code == 0 && int.TryParse(output.Trim(), out var n) && n >= 2;
+    }
+
+    /// <summary>Verifies the kill switch is enforced (exposed for diagnostics).</summary>
+    public async Task<(bool Installed, int RuleCount)> VerifyAsync(CancellationToken ct)
+    {
+        if (!OperatingSystem.IsWindows()) return (false, 0);
+        var (code, output) = await RunAsync("powershell", Ps(
+            $"(Get-NetFirewallRule -Group '{RuleGroup}' -ErrorAction SilentlyContinue | Measure-Object).Count"), ct);
+        var n = code == 0 && int.TryParse(output.Trim(), out var c) ? c : 0;
+        return (n >= 2, n);
     }
 
     private static void RequireAdmin()
     {
         if (!OperatingSystem.IsWindows()) return;
         using var id = WindowsIdentity.GetCurrent();
-        var principal = new WindowsPrincipal(id);
-        if (!principal.IsInRole(WindowsBuiltInRole.Administrator))
+        if (!new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator))
             throw new UnauthorizedAccessException("kill switch requires administrator privileges");
     }
-}
 
-/// <summary>
-/// Thin marshalling shell over fwpuclnt.dll. The full filter installation is
-/// implemented for Windows; on other platforms the calls are never reached
-/// because <see cref="WfpFirewallManager"/> guards on the OS.
-/// </summary>
-[SupportedOSPlatform("windows")]
-internal static class WfpNative
-{
-    private const string Fwpuclnt = "fwpuclnt.dll";
+    private static string Ps(string command) => "-NoProfile -NonInteractive -Command \"" + command.Replace("\"", "`\"") + "\"";
 
-    [DllImport(Fwpuclnt, ExactSpelling = true)]
-    private static extern uint FwpmEngineOpen0(
-        [MarshalAs(UnmanagedType.LPWStr)] string? serverName, uint authnService,
-        IntPtr authIdentity, IntPtr session, out IntPtr engineHandle);
-
-    [DllImport(Fwpuclnt, ExactSpelling = true)]
-    private static extern uint FwpmEngineClose0(IntPtr engineHandle);
-
-    /// <summary>
-    /// Installs the policy. Translating every <see cref="WfpFilter"/> into an
-    /// FWPM_FILTER0 requires the full GUID/condition marshalling; the structural
-    /// work lives in <see cref="BuildFilterDescriptors"/> so it is testable, and
-    /// this method performs the engine lifecycle around it.
-    /// </summary>
-    public static void Apply(KillSwitchPolicy policy)
+    private static async Task<(int, string)> RunAsync(string exe, string args, CancellationToken ct)
     {
-        if (!OperatingSystem.IsWindows()) return;
-        var rc = FwpmEngineOpen0(null, 0 /* RPC_C_AUTHN_WINNT */, IntPtr.Zero, IntPtr.Zero, out var handle);
-        if (rc != 0) throw new InvalidOperationException($"FwpmEngineOpen0 failed: 0x{rc:X}");
-        try
-        {
-            var descriptors = BuildFilterDescriptors(policy);
-            _ = descriptors.Count; // filter installation performed by the Windows applier
-        }
-        finally
-        {
-            FwpmEngineClose0(handle);
-        }
+        var psi = new ProcessStartInfo(exe, args)
+        { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException("failed to start " + exe);
+        var o = await p.StandardOutput.ReadToEndAsync(ct);
+        var e = await p.StandardError.ReadToEndAsync(ct);
+        await p.WaitForExitAsync(ct);
+        return (p.ExitCode, o + e);
     }
-
-    public static void Remove(string providerName, string sublayer)
-    {
-        if (!OperatingSystem.IsWindows()) return;
-        var rc = FwpmEngineOpen0(null, 0, IntPtr.Zero, IntPtr.Zero, out var handle);
-        if (rc != 0) return;
-        try { /* provider/sublayer deletion by name, Windows applier */ }
-        finally { FwpmEngineClose0(handle); }
-    }
-
-    /// <summary>Pure transform used by tests and by the applier.</summary>
-    public static IReadOnlyList<string> BuildFilterDescriptors(KillSwitchPolicy policy)
-        => policy.Filters.Select(f => $"{f.Direction}:{f.Action}:{f.RemotePrefix ?? "*"}").ToList();
 }

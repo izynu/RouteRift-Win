@@ -28,8 +28,27 @@ public sealed class WireGuardTunnelEngine : ITunnelEngine
 
     public WireGuardTunnelEngine(string? wireGuardExe = null, string? wgExe = null)
     {
-        _wireGuardExe = wireGuardExe ?? Path.Combine(AppContext.BaseDirectory, "wireguard", "wireguard.exe");
-        _wgExe = wgExe ?? Path.Combine(AppContext.BaseDirectory, "wireguard", "wg.exe");
+        _wireGuardExe = wireGuardExe ?? LocateTool("wireguard.exe");
+        _wgExe = wgExe ?? LocateTool("wg.exe");
+    }
+
+    /// <summary>
+    /// Finds a WireGuard tool by checking the bundled copy first, then the
+    /// standard WireGuard for Windows install locations. Returns the bundled
+    /// path if nothing exists so the caller's existence check reports it clearly.
+    /// </summary>
+    private static string LocateTool(string fileName)
+    {
+        var bundled = Path.Combine(AppContext.BaseDirectory, "wireguard", fileName);
+        var candidates = new[]
+        {
+            bundled,
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WireGuard", fileName),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "WireGuard", fileName),
+        };
+        foreach (var c in candidates)
+            if (File.Exists(c)) return c;
+        return bundled;
     }
 
     public static bool ToolingPresent(string wireGuardExe) => File.Exists(wireGuardExe);
@@ -44,14 +63,22 @@ public sealed class WireGuardTunnelEngine : ITunnelEngine
         if (!WireGuardKeys.IsValidKey(endpoint.PublicKey))
             return TunnelResult.Fail("server public key is not valid");
 
-        var configPath = Path.Combine(Path.GetTempPath(), $"routefit-{Guid.NewGuid():N}.conf");
+        // WireGuard for Windows names the tunnel service after the config file
+        // (minus the .conf extension), so the service name MUST be derived from
+        // the exact config path and reused for every subsequent operation.
+        var tunnelId = "RouteFit";
+        var configPath = Path.Combine(Path.GetTempPath(), $"{tunnelId}.conf");
+        if (File.Exists(configPath)) TryDelete(configPath);
         try
         {
-            var address = endpoint.AllowedIps is null ? null : "10.66.0.2/32"; // tunnel address set by server profile
+            var address = endpoint.Address;
+            if (string.IsNullOrWhiteSpace(address))
+                return TunnelResult.Fail("endpoint has no tunnel Address (required in the WireGuard config)");
             await File.WriteAllTextAsync(configPath, WireGuardKeys.RenderClientConfig(privateKey, endpoint, address), ct);
             HardenFileAcl(configPath);
 
-            // Install the tunnel as a Windows service (runs the real handshake).
+            // Install the tunnel service. Its name is the config basename.
+            _tunnelName = tunnelId;
             var (code, output) = await RunAsync(_wireGuardExe, $"/installtunnelservice \"{configPath}\"", ct);
             if (code != 0)
                 return TunnelResult.Fail($"wireguard.exe install failed ({code}): {Trim(output)}");
@@ -81,10 +108,18 @@ public sealed class WireGuardTunnelEngine : ITunnelEngine
 
     public async Task DisconnectAsync(CancellationToken ct)
     {
-        await RunAsync(_wireGuardExe, $"/uninstalltunnelservice {_tunnelName}", ct);
+        // Only uninstall the tunnel RouteFit owns, by its known service name.
+        if (IsUp || await ServiceExistsAsync(ct))
+            await RunAsync(_wireGuardExe, $"/uninstalltunnelservice {_tunnelName}", ct);
         IsUp = false;
         TunnelIp = null;
         InterfaceIndex = null;
+    }
+
+    private async Task<bool> ServiceExistsAsync(CancellationToken ct)
+    {
+        var (code, output) = await RunAsync("sc.exe", $"query \"{_tunnelName}\"", ct);
+        return code == 0 && output.Contains("STATE", StringComparison.OrdinalIgnoreCase);
     }
 
     public async Task<ConnectionStats> ReadStatsAsync(CancellationToken ct)

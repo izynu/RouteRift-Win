@@ -83,7 +83,8 @@ public static class WireGuardConfigParser
             PresharedKey: string.IsNullOrWhiteSpace(psk) ? null : psk,
             AllowedIps: string.IsNullOrWhiteSpace(allowed) ? "0.0.0.0/0, ::/0" : allowed,
             Dns: string.IsNullOrWhiteSpace(dns) ? null : dns,
-            Mtu: mtu);
+            Mtu: mtu,
+            Address: FirstAddress(address));
 
         return new WireGuardConfig { PrivateKey = priv, Address = FirstAddress(address), Endpoint = ep };
     }

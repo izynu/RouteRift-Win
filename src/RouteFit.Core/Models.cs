@@ -11,6 +11,8 @@ public enum ConnectionState
     Failed,
     /// <summary>Kill switch engaged, no tunnel: traffic is blocked.</summary>
     Blocked,
+    /// <summary>Tunnel is up but exit-IP verification did not confirm routing.</summary>
+    ProtectionDegraded,
 }
 
 /// <summary>VPN transport protocol. Only implemented protocols are listed as Supported.</summary>
@@ -53,7 +55,8 @@ public sealed record VpnEndpoint(
     string? Dns = null,
     int? Mtu = null,
     bool IsFavorite = false,
-    DateTimeOffset? LastUsedUtc = null)
+    DateTimeOffset? LastUsedUtc = null,
+    string? Address = null)
 {
     /// <summary>True when the endpoint has the minimum fields needed to attempt a tunnel.</summary>
     public bool IsConnectable =>

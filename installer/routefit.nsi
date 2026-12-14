@@ -29,6 +29,7 @@ RequestExecutionLevel admin
 SetCompressor lzma
 
 !include "MUI2.nsh"
+!include "LogicLib.nsh"
 
 !define MUI_ABORTWARNING
 Var ProgramDataVar
@@ -44,6 +45,25 @@ Var ProgramDataVar
 Function .onInit
   ReadEnvStr $ProgramDataVar PROGRAMDATA
 FunctionEnd
+
+Section "WireGuard Runtime" SecWireGuard
+  ; RouteFit drives the official, signed WireGuard for Windows tooling.
+  ; If it is not installed, fetch and install it. The engine also looks for
+  ; wireguard.exe in Program Files, so this is a one-time dependency.
+  IfFileExists "$PROGRAMFILES64\WireGuard\wireguard.exe" wg_done
+  IfFileExists "$PROGRAMFILES32\WireGuard\wireguard.exe" wg_done
+    DetailPrint "Installing WireGuard for Windows (required runtime)..."
+    InitPluginsDir
+    StrCpy $0 "$PLUGINSDIR\wireguard-installer.exe"
+    nsExec::ExecToLog 'powershell -NoProfile -Command "try { Invoke-WebRequest -UseBasicParsing -Uri https://download.wireguard.com/windows-client/wireguard-installer.exe -OutFile ''$0'' } catch { exit 1 }"'
+    Pop $1
+    IfFileExists "$0" 0 wg_failed
+      ExecWait '"$0" /S'
+      DetailPrint "WireGuard installer exited"
+    wg_failed:
+      MessageBox MB_OK|MB_ICONEXCLAMATION "WireGuard for Windows could not be downloaded automatically. Install it from https://www.wireguard.com/install/ and import your configuration."
+  wg_done:
+SectionEnd
 
 Section "RouteFit Application" SecApp
   SectionIn RO
@@ -82,6 +102,8 @@ Section "Uninstall"
   nsExec::ExecToLog 'sc.exe stop RouteFitService'
   nsExec::ExecToLog 'sc.exe delete RouteFitService'
 
+  IfFileExists "$PROGRAMFILES64\WireGuard\wireguard.exe" 0 +2
+    nsExec::ExecToLog '"$PROGRAMFILES64\WireGuard\wireguard.exe" /uninstalltunnelservice RouteFit'
   IfFileExists "$INSTDIR\wireguard\wireguard.exe" 0 +2
     nsExec::ExecToLog '"$INSTDIR\wireguard\wireguard.exe" /uninstalltunnelservice RouteFit'
 

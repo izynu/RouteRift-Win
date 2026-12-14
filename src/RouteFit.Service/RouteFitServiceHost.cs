@@ -19,6 +19,7 @@ public sealed class RouteFitServiceHost : IDisposable
     private readonly ITunnelEngine _engine;
     private readonly IFirewallManager _firewall;
     private readonly ProtectedKeyStore _keys = new();
+    private readonly ITunnelVerifier _verifier;
 
     public RouteFitServiceHost()
     {
@@ -26,8 +27,8 @@ public sealed class RouteFitServiceHost : IDisposable
         var routes = CreateRouteManager();
         _firewall = CreateFirewall();
         var dns = CreateDns();
-        var verifier = new PublicIpTunnelVerifier(originalIp: "0.0.0.0");
-        _orchestrator = new ConnectionOrchestrator(_engine, routes, _firewall, dns, verifier);
+        _verifier = new PublicIpTunnelVerifier(originalIp: "unknown");
+        _orchestrator = new ConnectionOrchestrator(_engine, routes, _firewall, dns, _verifier);
     }
 
     // The Windows implementations are created only on Windows; other platforms
@@ -81,7 +82,39 @@ public sealed class RouteFitServiceHost : IDisposable
         if (privateKey is null) return IpcResponse.Error("no key stored for this endpoint (import a WireGuard config first)");
 
         var settings = _settings.Load();
-        var plan = RoutePlan.BuildFullTunnel(endpoint.Host, 0, "0.0.0.0", 0, settings.SecurityOrDefault.Ipv6 != Ipv6Mode.Route);
+
+        // Capture the real pre-connection public IP so verification compares
+        // against reality, not a placeholder. If unreachable, we still connect
+        // but the verifier will report a qualified (unverified-IP) state.
+        var originalIp = await PublicIpTunnelVerifier.FetchPublicIpAsync(ct) ?? "unknown";
+        if (_verifier is PublicIpTunnelVerifier pv) pv.OriginalIp = originalIp;
+
+        // Discover the real physical path to the VPN endpoint. Never use 0.
+        RoutePlan plan;
+        if (OperatingSystem.IsWindows())
+        {
+            var discovery = new WindowsNetworkDiscovery();
+            WindowsNetworkDiscovery.PhysicalPath path;
+            try
+            {
+                path = await discovery.ResolvePathAsync(endpoint.Host, ct);
+            }
+            catch (Exception ex)
+            {
+                return IpcResponse.Error($"cannot reach VPN endpoint {endpoint.Host}: {ex.Message}");
+            }
+            // Tunnel interface index is resolved by the engine during connect; pass
+            // a provisional value that the route manager re-resolves after the tunnel is up.
+            var tunnelIndex = await discovery.GetInterfaceIndexAsync("RouteFit", ct) ?? -1;
+            plan = RoutePlan.BuildFullTunnel(
+                endpoint.Host, path.InterfaceIndex, path.NextHop, tunnelIndex,
+                settings.SecurityOrDefault.Ipv6 != Ipv6Mode.Route);
+        }
+        else
+        {
+            plan = RoutePlan.BuildFullTunnel(endpoint.Host, 1, "0.0.0.0", 2, settings.SecurityOrDefault.Ipv6 != Ipv6Mode.Route);
+        }
+
         var result = await _orchestrator.ConnectAsync(endpoint, privateKey, settings.SecurityOrDefault, plan, ct);
         return result.Success
             ? IpcResponse.Success(result.Message, state: _orchestrator.State.ToString(), exitIp: result.TunnelIp)
@@ -171,7 +204,7 @@ public sealed class RouteFitServiceHost : IDisposable
     }
     private sealed class NullDns : IDnsManager
     {
-        public Task<DnsSnapshot> CaptureAsync() => Task.FromResult(new DnsSnapshot(new Dictionary<string, string[]>()));
+        public Task<DnsSnapshot> CaptureAsync() => Task.FromResult(DnsSnapshot.Empty);
         public Task ApplyAsync(string s, CancellationToken ct) => Task.CompletedTask;
         public Task RestoreAsync(DnsSnapshot s, CancellationToken ct) => Task.CompletedTask;
     }

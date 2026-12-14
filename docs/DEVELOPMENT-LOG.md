@@ -98,3 +98,20 @@ release all succeed, and RouteFit-Setup-x64.exe (1.2 MB), RouteFit-Portable-x64.
 and SHA256SUMS.txt are attached to v1.0.27. The downloaded installer verifies
 against its checksum and 7z shows RouteFit.exe, service/RouteFit.Service.exe and
 cli/routefit.exe inside.
+
+## Repair batch (v1.2.0): audit findings F1-F9
+- F1 kill switch: real Windows Firewall (WFP-backed) rule group, verified before
+  reporting active, removed only by group. (Was: engine opened/closed, added no filters.)
+- F2 tunnel identity: single "RouteFit" id used for config + install/query/uninstall.
+- F3 verification: real original IP; Connected / ProtectionDegraded / unverified
+  states; IP-service outage no longer rejects a good tunnel. Tests added.
+- F4 routing: real Find-NetRoute discovery replaces index 0 / 0.0.0.0.
+- F5 WireGuard runtime: engine locates bundled or Program Files; installer
+  installs official WireGuard if absent.
+- F6 route ownership: only routes RouteFit created are removed on restore.
+- F7 DNS: snapshot per interface/family incl. DHCP-vs-static; IPv6 restored.
+- F8 CI: release green at v1.0.27/v1.1.0; build workflow aligned.
+- F9 website: Privacy/Terms links in every footer; Terms marks placeholders.
+
+Verification: full solution builds; 37 unit tests pass. Runtime Windows behaviour
+(WFP enforcement, handshake, route/DNS apply) remains to be confirmed on Windows.

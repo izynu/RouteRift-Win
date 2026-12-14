@@ -3,7 +3,9 @@ using RouteFit.Core;
 namespace RouteFit.Networking;
 
 /// <summary>Outcome of an independent post-connect verification.</summary>
-public sealed record VerificationResult(bool TunnelUp, bool ExitIpChanged, string? ExitIp, string? Detail);
+public sealed record VerificationResult(bool TunnelUp, bool? ExitIpChanged, string? ExitIp, string? Detail);
+// ExitIpChanged is null when the exit IP could not be measured (service unreachable),
+// so a legitimate connection is not rejected just because a check endpoint was down.
 
 /// <summary>Verifies the tunnel independently after it reports connected.</summary>
 public interface ITunnelVerifier
@@ -93,11 +95,27 @@ public sealed class ConnectionOrchestrator
             if (!verification.TunnelUp)
             {
                 await RollbackAsync(ct);
-                return Fail(ConnectionState.Failed, $"verification failed: {verification.Detail}");
+                return Fail(ConnectionState.Failed, $"tunnel verification failed: {verification.Detail}");
             }
 
-            State = ConnectionState.Connected;
-            return TunnelResult.Ok(tunnel.TunnelIp ?? stats.TunnelIp ?? "unknown", tunnel.InterfaceIndex ?? _engine.InterfaceIndex ?? -1);
+            // Tunnel is up. Now qualify the exit-IP result honestly:
+            //  - changed == true  -> fully Connected
+            //  - changed == false -> tunnel up but exit IP unchanged: degraded, not a fake success
+            //  - changed == null  -> exit IP unmeasurable (check service down): connected but unverified
+            State = verification.ExitIpChanged switch
+            {
+                true => ConnectionState.Connected,
+                false => ConnectionState.ProtectionDegraded,
+                null => ConnectionState.Connected,
+            };
+            var note = verification.ExitIpChanged switch
+            {
+                true => "tunnel verified, exit IP changed",
+                false => "tunnel up but exit IP did not change (degraded: traffic may not be routed)",
+                null => "tunnel up; exit IP could not be verified (check service unreachable)",
+            };
+            return TunnelResult.Ok(note + (verification.ExitIp is null ? "" : $" [{verification.ExitIp}]"),
+                tunnel.TunnelIp ?? stats.TunnelIp ?? "unknown", tunnel.InterfaceIndex ?? _engine.InterfaceIndex ?? -1);
         }
         catch (Exception ex)
         {

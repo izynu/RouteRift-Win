@@ -41,12 +41,13 @@ public sealed class MainViewModel : INotifyPropertyChanged
     // ----- connection state -----
     private string _state = "Disconnected";
     public string State { get => _state; set { _state = value; OnPropertyChanged(); OnPropertyChanged(nameof(IsConnected)); OnPropertyChanged(nameof(IsConnecting)); OnPropertyChanged(nameof(ConnectLabel)); OnPropertyChanged(nameof(StatusText)); } }
-    public bool IsConnected => State == "Connected";
+    public bool IsConnected => State is "Connected" or "ProtectionDegraded";
     public bool IsConnecting => State is "Connecting" or "Reconnecting";
     public string ConnectLabel => IsConnected ? "Disconnect" : (IsConnecting ? "Cancel" : "Connect");
     public string StatusText => State switch
     {
         "Connected" => "Protected",
+        "ProtectionDegraded" => "Protected (limited)",
         "Connecting" => "Connecting…",
         "Reconnecting" => "Reconnecting…",
         "Disconnecting" => "Disconnecting…",

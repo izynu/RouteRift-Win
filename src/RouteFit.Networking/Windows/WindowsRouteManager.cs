@@ -26,9 +26,14 @@ public sealed class WindowsRouteManager : IRouteManager
                 : $"interface {family} add route {net} mask {mask} 0.0.0.0 if {route.InterfaceIndex} metric {route.Metric}";
 
             var (code, output) = await RunAsync("netsh", args, ct);
-            if (code != 0 && !output.Contains("already exists", StringComparison.OrdinalIgnoreCase))
+            var alreadyExists = output.Contains("already exists", StringComparison.OrdinalIgnoreCase)
+                             || output.Contains("object already exists", StringComparison.OrdinalIgnoreCase);
+            if (code != 0 && !alreadyExists)
                 throw new InvalidOperationException($"failed to add route {route.DestinationPrefix}: {output.Trim()}");
-            _applied.Add(route);
+            // Ownership: only record routes this call actually created. A route that
+            // already existed is NOT ours, so restore must never delete it.
+            if (!alreadyExists)
+                _applied.Add(route);
         }
     }
 
@@ -39,6 +44,7 @@ public sealed class WindowsRouteManager : IRouteManager
             var (net, prefix) = RouteEntry.ParsePrefix(route.DestinationPrefix);
             var family = net.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork ? "ipv4" : "ipv6";
             var mask = PrefixToMask(prefix, family);
+            // Delete only routes we created, and tolerate "not found" (idempotent).
             await RunAsync("netsh", $"interface {family} delete route {net} mask {mask} if {route.InterfaceIndex}", ct);
         }
         _applied.Clear();
