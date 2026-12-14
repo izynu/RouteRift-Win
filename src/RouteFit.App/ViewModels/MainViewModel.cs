@@ -27,13 +27,13 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public MainViewModel()
     {
         ConnectCommand = new RelayCommand(async () => await ToggleConnectAsync());
+        QuickConnectCommand = new RelayCommand(async () => await QuickConnectAsync());
+        LoadDeviceState();
         RefreshCommand = new RelayCommand(async () => await RefreshAsync());
         UpdateCommand = new RelayCommand(async () => await CheckUpdateAsync());
         UninstallCommand = new RelayCommand(async () => await UninstallAsync());
         ImportCommand = new RelayCommand(async () => await ImportFromPathAsync(_importPath));
         SelectEndpointCommand = new RelayCommand(async () => await SelectEndpointsAsync());
-        SignInCommand = new RelayCommand(async () => await SignInAsync());
-        ConnectViaBackendCommand = new RelayCommand(async () => await ConnectViaBackendAsync());
         _tick.Tick += (_, _) => { if (IsConnected) OnPropertyChanged(nameof(Elapsed)); };
         _tick.Start();
     }
@@ -79,20 +79,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     private string _importPath = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
 
-    // Account / backend sign-in
-    private string _accountEmail = "";
-    public string AccountEmail { get => _accountEmail; set { _accountEmail = value; OnPropertyChanged(); } }
-    private string _accountPassword = "";
-    public string AccountPassword { get => _accountPassword; set { _accountPassword = value; OnPropertyChanged(); } }
-    private string _backendUrl = "https://api.routefit.example";
-    public string BackendUrl { get => _backendUrl; set { _backendUrl = value; OnPropertyChanged(); } }
-    private bool _signedIn;
-    public bool SignedIn { get => _signedIn; set { _signedIn = value; OnPropertyChanged(); OnPropertyChanged(nameof(AccountLabel)); } }
-    public string AccountLabel => _signedIn ? AccountEmail : "Not signed in";
-    private string? _sessionRefresh;
-    private string? _devicePrivateKey;
-    public ICommand SignInCommand { get; }
-    public ICommand ConnectViaBackendCommand { get; }
+
     public string ImportPath { get => _importPath; set { _importPath = value; OnPropertyChanged(); } }
 
     private double _updateProgress;
@@ -122,6 +109,13 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public ObservableCollection<string> Diagnostics { get; } = new();
 
     public ICommand ConnectCommand { get; }
+    public ICommand QuickConnectCommand { get; }
+    // Anonymous provider state: a device secret persisted locally; no account.
+    private string _providerState = "Provider infrastructure not deployed";
+    public string ProviderState { get => _providerState; set { _providerState = value; OnPropertyChanged(); } }
+    private string _deviceSecret = "";
+    private string _deviceId = "";
+    private string _localPrivateKey = "";
     public ICommand RefreshCommand { get; }
     public ICommand UpdateCommand { get; }
     public ICommand UninstallCommand { get; }
@@ -130,8 +124,6 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     public async Task InitialiseAsync()
     {
-        var st = new SettingsStore().Load();
-        BackendUrl = st.BackendUrl; AccountEmail = st.AccountEmail ?? "";
         LoadEndpoints();
         await RefreshAsync();
     }
@@ -154,56 +146,115 @@ public sealed class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(EndpointLabel));
     }
 
-    /// <summary>Register with the backend, then sign in and provision a config.</summary>
-    public async Task SignInAsync()
+    /// <summary>
+    /// One-tap provider connect: generate a local key, register the device anonymously,
+    /// provision a server, and connect. Shows an honest "not deployed" state when the
+    /// control plane reports no servers. No account, email, or password is used.
+    /// </summary>
+    public async Task QuickConnectAsync()
     {
-        if (string.IsNullOrWhiteSpace(AccountEmail) || string.IsNullOrWhiteSpace(AccountPassword))
-        { StatusMessage = "Enter email and password first."; return; }
+        ProviderState = "Contacting RouteFit…";
+        StatusMessage = "Contacting RouteFit…";
         try
         {
-            StatusMessage = "Signing in…";
-            var client = new BackendClient(BackendUrl);
-            // Key is generated locally; only the public key leaves the device.
-            var (priv, pub) = WireGuardKeys.GenerateKeyPair();
-            _devicePrivateKey = priv;
-            BackendClient.Session session;
-            try { session = await client.LoginAsync(AccountEmail, AccountPassword, pub, Environment.MachineName); }
-            catch (BackendException ex) when (ex.Message.Contains("401"))
+            var provider = new BackendClient(ProviderUrl);
+            // Reuse the persisted device key/secret if present; else generate and register.
+            if (string.IsNullOrEmpty(_localPrivateKey) || string.IsNullOrEmpty(_deviceSecret))
             {
-                // Try registering, then log in.
-                await client.RegisterAsync(AccountEmail, AccountPassword);
-                session = await client.LoginAsync(AccountEmail, AccountPassword, pub, Environment.MachineName);
+                var (priv, pub) = WireGuardKeys.GenerateKeyPair();
+                _localPrivateKey = priv;
+                var reg = await provider.RegisterDeviceAsync(pub);
+                if (reg is null)
+                {
+                    ProviderState = "Provider infrastructure not deployed";
+                    StatusMessage = "This device is already registered but its local secret is missing. Use BYO config or delete local state.";
+                    return;
+                }
+                _deviceId = reg.DeviceId; _deviceSecret = reg.DeviceSecret;
+                SaveDeviceState();
             }
-            _sessionRefresh = session.RefreshToken;
-            SignedIn = true;
-            var store = new SettingsStore(); store.Save(store.Load() with { AccountEmail = AccountEmail, BackendUrl = BackendUrl });
-            StatusMessage = $"Signed in as {AccountEmail}.";
-        }
-        catch (Exception ex) { StatusMessage = $"Sign-in failed: {ex.Message}"; }
-    }
+            provider.UseDevice(_deviceId, _deviceSecret);
 
-    /// <summary>Provision a server from the backend and connect through the service.</summary>
-    public async Task ConnectViaBackendAsync()
-    {
-        if (!SignedIn || _devicePrivateKey is null) { StatusMessage = "Sign in first."; return; }
-        try
-        {
-            StatusMessage = "Provisioning from RouteFit…";
-            var client = new BackendClient(BackendUrl);
-            // Re-login with the SAME device public key registered at sign-in, so the
-            // backend reuses this device rather than creating a new one.
-            var session = await client.LoginAsync(AccountEmail, AccountPassword, WireGuardKeys.DerivePublicKey(_devicePrivateKey), Environment.MachineName);
-            var cfg = await client.ProvisionAsync(null);
-            var wgConfig = BackendClient.BuildWireGuardConfig(cfg, _devicePrivateKey);
-            // Hand the provisioned config to the privileged service, which stores the key and connects.
-            var resp = await _client.SendAsync(new IpcRequest(IpcCommands.ImportConfig, new() { ["config"] = wgConfig }));
-            if (!resp.Ok) { StatusMessage = $"Provision failed: {resp.Message}"; return; }
+            int servers = await provider.ServerCountAsync();
+            if (servers == 0)
+            {
+                ProviderState = "Provider infrastructure not deployed";
+                StatusMessage = "RouteFit has no VPN servers deployed yet. Use BYO WireGuard config for now.";
+                return;
+            }
+
+            ProviderState = "Provisioning…";
+            var cfg = await provider.ProvisionAsync(null);
+            var wg = BackendClient.BuildWireGuardConfig(cfg, _localPrivateKey);
+            var resp = await _client.SendAsync(new IpcRequest(IpcCommands.ImportConfig, new() { ["config"] = wg }));
+            if (!resp.Ok) { ProviderState = "Provision failed"; StatusMessage = resp.Message; return; }
             var conn = await _client.ConnectAsync();
+            ProviderState = conn.Ok ? "Protected" : "Connection failed";
             StatusMessage = conn.Message;
             await RefreshAsync();
-            _ = session;
         }
-        catch (Exception ex) { StatusMessage = $"Connect failed: {ex.Message}"; }
+        catch (ProviderNotDeployedException)
+        {
+            ProviderState = "Provider infrastructure not deployed";
+            StatusMessage = "RouteFit has no VPN servers deployed yet.";
+        }
+        catch (BackendException ex)
+        {
+            ProviderState = "Provider unreachable";
+            StatusMessage = $"RouteFit provider: {ex.Message}";
+        }
+        catch (Exception ex)
+        {
+            ProviderState = "Provider error";
+            StatusMessage = ex.Message;
+        }
+    }
+
+    // Control-plane URL is a build-time default and can be overridden in settings.json.
+    public string ProviderUrl { get; } = new SettingsStore().Load().BackendUrl;
+
+    private string DeviceStatePath => System.IO.Path.Combine(RouteFitPaths.StateDir, "device.json");
+
+    private void LoadDeviceState()
+    {
+        try
+        {
+            if (System.IO.File.Exists(DeviceStatePath))
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllText(DeviceStatePath));
+                _deviceId = doc.RootElement.GetProperty("deviceId").GetString() ?? "";
+                _deviceSecret = doc.RootElement.GetProperty("deviceSecret").GetString() ?? "";
+                _localPrivateKey = doc.RootElement.GetProperty("privateKey").GetString() ?? "";
+            }
+        }
+        catch { /* ignore corrupt state; will re-register */ }
+    }
+
+    private void SaveDeviceState()
+    {
+        try
+        {
+            System.IO.Directory.CreateDirectory(RouteFitPaths.StateDir);
+            var json = System.Text.Json.JsonSerializer.Serialize(new { deviceId = _deviceId, deviceSecret = _deviceSecret, privateKey = _localPrivateKey });
+            System.IO.File.WriteAllText(DeviceStatePath, json);
+            TryHardenStateFile();
+        }
+        catch { /* best effort */ }
+    }
+
+    private static void TryHardenStateFile()
+    {
+        // The file lives under ProgramData; on Windows restrict it to SYSTEM+Admins.
+        if (!OperatingSystem.IsWindows()) return;
+        try
+        {
+            var path = System.IO.Path.Combine(RouteFitPaths.StateDir, "device.json");
+            var psi = new System.Diagnostics.ProcessStartInfo("icacls",
+                "\"" + path + "\" /inheritance:r /grant:r \"SYSTEM:(R,W)\" /grant:r \"Administrators:(R,W)\"")
+            { UseShellExecute = false, CreateNoWindow = true };
+            System.Diagnostics.Process.Start(psi)?.WaitForExit(4000);
+        }
+        catch { }
     }
 
     public async Task ImportFromPathAsync(string path)

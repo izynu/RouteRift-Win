@@ -91,9 +91,11 @@
                             <!-- Status + server -->
                             <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="28,0">
                                 <TextBlock Text="CONNECTION" Style="{StaticResource Key}"/>
-                                <TextBlock Text="{Binding StatusText}" FontSize="34" FontWeight="Bold" Foreground="{StaticResource TextBrush}" Margin="0,4,0,14"/>
-                                <TextBlock Text="{Binding EndpointLabel}" FontSize="15" Foreground="{StaticResource RoseSoftBrush}" FontWeight="SemiBold"/>
-                                <TextBlock Text="Connected for" Style="{StaticResource Key}" Margin="0,14,0,2"/>
+                                <TextBlock Text="{Binding StatusText}" FontSize="34" FontWeight="Bold" Foreground="{StaticResource TextBrush}" Margin="0,4,0,10"/>
+                                <Button Content="Quick Connect" Style="{StaticResource SecondaryButton}" Command="{Binding QuickConnectCommand}" HorizontalAlignment="Left" Padding="16,8"/>
+                                <TextBlock Text="{Binding ProviderState}" Foreground="{StaticResource MutedBrush}" FontSize="12" Margin="0,8,0,0" TextWrapping="Wrap" MaxWidth="320"/>
+                                <TextBlock Text="{Binding EndpointLabel}" FontSize="15" Foreground="{StaticResource RoseSoftBrush}" FontWeight="SemiBold" Margin="0,10,0,0"/>
+                                <TextBlock Text="Connected for" Style="{StaticResource Key}" Margin="0,10,0,2"/>
                                 <TextBlock Text="{Binding Elapsed}" FontFamily="{StaticResource MonoFont}" FontSize="18" Foreground="{StaticResource TextBrush}"/>
                             </StackPanel>
                             <!-- IPs -->
@@ -178,22 +180,6 @@
                 <!-- Settings page -->
                 <ScrollViewer x:Name="PageSettings" Visibility="Collapsed" Margin="28,22" VerticalScrollBarVisibility="Auto">
                     <StackPanel>
-                        <TextBlock Text="ACCOUNT" Style="{StaticResource SectionTitle}" Margin="0,0,0,10"/>
-                        <Border Style="{StaticResource Card}" Margin="0,0,0,16">
-                            <StackPanel>
-                                <TextBlock Text="Sign in to RouteFit to provision a server automatically" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"/>
-                                <TextBlock Text="{Binding AccountLabel}" Foreground="{StaticResource RoseSoftBrush}" FontSize="12" Margin="0,4,0,10"/>
-                                <Grid>
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                    <TextBox Grid.Column="0" Style="{StaticResource PathBox}" Text="{Binding AccountEmail, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0"/>
-                                    <TextBox Grid.Column="1" Style="{StaticResource PathBox}" Text="{Binding AccountPassword, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0"/>
-                                    <Button Grid.Column="2" Content="Sign in" Style="{StaticResource PrimaryButton}" Command="{Binding SignInCommand}"/>
-                                </Grid>
-                                <TextBlock Text="API endpoint" Style="{StaticResource Key}" Margin="0,10,0,2"/>
-                                <TextBox Style="{StaticResource PathBox}" Text="{Binding BackendUrl, UpdateSourceTrigger=PropertyChanged}"/>
-                                <Button Content="Connect via RouteFit" Style="{StaticResource SecondaryButton}" Command="{Binding ConnectViaBackendCommand}" HorizontalAlignment="Left" Margin="0,10,0,0"/>
-                            </StackPanel>
-                        </Border>
                         <TextBlock Text="UPDATES" Style="{StaticResource SectionTitle}" Margin="0,0,0,10"/>
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
