@@ -86,3 +86,15 @@ claimed as passed.
   service/RouteFit.Service.exe, cli/routefit.exe and 62 dependencies.
 - Nothing about the application code or its local verification depends on that
   CI step; it is purely release-artifact automation.
+
+## Release pipeline RESOLVED (v1.0.27)
+The earlier CI failure was a single root cause: NSIS on Windows cannot resolve a
+forward-slash absolute path ("D:/a/.../publish/app") and reports "no files
+found", so makensis aborted. Fix: pass PUBLISH as a native backslash path
+("D:\a\...\publish") plus /DSEP=\ so File directives expand to
+"D:\a\...\publish\app\*". With that, the release job is fully green:
+Publish -> Install NSIS -> Build installer -> List artifacts -> Create/update
+release all succeed, and RouteFit-Setup-x64.exe (1.2 MB), RouteFit-Portable-x64.zip
+and SHA256SUMS.txt are attached to v1.0.27. The downloaded installer verifies
+against its checksum and 7z shows RouteFit.exe, service/RouteFit.Service.exe and
+cli/routefit.exe inside.
