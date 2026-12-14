@@ -13,6 +13,7 @@ public static class IpcCommands
     public const string Diagnostics = "diagnostics";
     public const string SetKillSwitch = "set-killswitch";
     public const string SetEndpoint = "set-endpoint";
+    public const string ImportConfig = "import-config";
     public const string Shutdown = "shutdown";
 }
 

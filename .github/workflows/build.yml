@@ -41,19 +41,26 @@ jobs:
           dotnet publish src/RouteFit.Service -c Release -r win-x64 --self-contained false -o publish/service
           dotnet publish src/RouteFit.Cli     -c Release -r win-x64 --self-contained false -o publish/cli
       - name: Install NSIS
-        run: choco install nsis -y --no-progress
-      - name: Build installer
-        shell: bash
+        shell: pwsh
         run: |
-          set -euo pipefail
-          ver=$(sed -n 's/.*<Version>\(.*\)<\/Version>.*/\1/p' Directory.Build.props | head -1)
-          ./scripts/build-installer.sh "$ver" 2>&1 | tee makensis.log
-      - name: Upload build log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-installer-log
-          path: makensis.log
+          choco install nsis -y --no-progress
+          $mk = (Get-ChildItem "C:\Program Files (x86)\NSIS" -Filter makensis.exe -ErrorAction SilentlyContinue | Select-Object -First 1).DirectoryName
+          "NSIS_HOME=$mk" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $ver = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
+          $exe = Join-Path $env:NSIS_HOME "makensis.exe"
+          $root = (Get-Location).Path
+          $pub = Join-Path $root "publish"
+          $out = Join-Path $root "RouteFit-Setup-x64.exe"
+          $argList = @("/DPUBLISH=$pub", '/DSEP=\', "/DOUTFILE=$out", "/DVERSION=$ver", "installer/routefit.nsi")
+          $log = & $exe @argList 2>&1
+          $log | ForEach-Object { Write-Host $_ }
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::makensis failed"; exit 1 }
+          if (-not (Test-Path $out)) { Write-Host "::error::installer missing"; exit 1 }
+          Compress-Archive -Path publish/app/* -DestinationPath RouteFit-Portable-x64.zip -Force
+          (Get-FileHash $out -Algorithm SHA256).Hash.ToLower() + "  RouteFit-Setup-x64.exe" | Out-File -Encoding ascii SHA256SUMS.txt
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:

@@ -55,6 +55,7 @@ public sealed class RouteFitServiceHost : IDisposable
                 IpcCommands.Diagnostics => await DiagnosticsAsync(ct),
                 IpcCommands.SetKillSwitch => SetKillSwitch(req),
                 IpcCommands.SetEndpoint => SetEndpoint(req),
+                IpcCommands.ImportConfig => ImportConfig(req),
                 IpcCommands.Shutdown => IpcResponse.Success("shutting down"),
                 _ => IpcResponse.Error($"unknown command: {req.Command}"),
             };
@@ -106,6 +107,26 @@ public sealed class RouteFitServiceHost : IDisposable
         return IpcResponse.Success(DiagnosticsRunner.Format(report), data: report);
     }
 
+    private IpcResponse ImportConfig(IpcRequest req)
+    {
+        var text = req.Args?.GetValueOrDefault("config");
+        if (string.IsNullOrWhiteSpace(text))
+            return IpcResponse.Error("no configuration text supplied");
+        try
+        {
+            var cfg = WireGuardConfigParser.Parse(text);
+            _profiles.AddOrUpdate(cfg.Endpoint);
+            _keys.Save(cfg.Endpoint.Id, cfg.PrivateKey);
+            _settings.Save(_settings.Load() with { SelectedEndpointId = cfg.Endpoint.Id });
+            return IpcResponse.Success($"imported {cfg.Endpoint.DisplayName}",
+                data: new { id = cfg.Endpoint.Id, name = cfg.Endpoint.DisplayName, host = cfg.Endpoint.Host });
+        }
+        catch (Exception ex)
+        {
+            return IpcResponse.Error($"invalid configuration: {ex.Message}");
+        }
+    }
+
     private IpcResponse SetKillSwitch(IpcRequest req)
     {
         var want = req.Args?.GetValueOrDefault("enabled") is "true" or "1";
@@ -153,20 +174,5 @@ public sealed class RouteFitServiceHost : IDisposable
         public Task<DnsSnapshot> CaptureAsync() => Task.FromResult(new DnsSnapshot(new Dictionary<string, string[]>()));
         public Task ApplyAsync(string s, CancellationToken ct) => Task.CompletedTask;
         public Task RestoreAsync(DnsSnapshot s, CancellationToken ct) => Task.CompletedTask;
-    }
-}
-
-/// <summary>Loads/saves VPN endpoint profiles (no private keys stored here).</summary>
-public sealed class ProfileStore
-{
-    private readonly string _path;
-    public ProfileStore(string? path = null) => _path = path ?? RouteFitPaths.ProfilesFile;
-
-    public IReadOnlyList<VpnEndpoint> List() => JsonStore.Load<List<VpnEndpoint>>(_path) ?? new List<VpnEndpoint>();
-    public void SaveAll(IEnumerable<VpnEndpoint> endpoints) => JsonStore.Save(_path, endpoints.ToList());
-    public void AddOrUpdate(VpnEndpoint endpoint)
-    {
-        var all = List().Where(e => e.Id != endpoint.Id).Append(endpoint).ToList();
-        SaveAll(all);
     }
 }

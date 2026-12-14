@@ -1,7 +1,9 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.IO;
 using System.Runtime.CompilerServices;
 using System.Windows.Input;
+using System.Windows.Threading;
 using RouteFit.App.Services;
 using RouteFit.Core;
 
@@ -9,19 +11,53 @@ namespace RouteFit.App.ViewModels;
 
 /// <summary>
 /// Main window state. Talks to the service over IPC; every value shown is a real
-/// observation from the service, never invented. Update/Uninstall call real
-/// UpdateService/UninstallService paths.
+/// observation from the service, never invented. Real operations:
+///   - import a WireGuard .conf (parsed, key stored via the service)
+///   - select an endpoint and connect/disconnect
+///   - live connection timer and byte counters
+///   - update and uninstall the product
 /// </summary>
 public sealed class MainViewModel : INotifyPropertyChanged
 {
     private readonly ServiceClient _client = new();
+    private readonly ProfileStore _profiles = new();
+    private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromSeconds(1) };
+    private DateTimeOffset _connectedSince;
+
+    public MainViewModel()
+    {
+        ConnectCommand = new RelayCommand(async () => await ToggleConnectAsync());
+        RefreshCommand = new RelayCommand(async () => await RefreshAsync());
+        UpdateCommand = new RelayCommand(async () => await CheckUpdateAsync());
+        UninstallCommand = new RelayCommand(async () => await UninstallAsync());
+        ImportCommand = new RelayCommand(async () => await ImportFromPathAsync(_importPath));
+        SelectEndpointCommand = new RelayCommand(async () => await SelectEndpointsAsync());
+        _tick.Tick += (_, _) => { if (IsConnected) OnPropertyChanged(nameof(Elapsed)); };
+        _tick.Start();
+    }
 
     public string AppVersion { get; } = typeof(MainViewModel).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
 
+    // ----- connection state -----
     private string _state = "Disconnected";
-    public string State { get => _state; set { _state = value; OnPropertyChanged(); OnPropertyChanged(nameof(IsConnected)); OnPropertyChanged(nameof(ConnectLabel)); } }
+    public string State { get => _state; set { _state = value; OnPropertyChanged(); OnPropertyChanged(nameof(IsConnected)); OnPropertyChanged(nameof(IsConnecting)); OnPropertyChanged(nameof(ConnectLabel)); OnPropertyChanged(nameof(StatusText)); } }
     public bool IsConnected => State == "Connected";
-    public string ConnectLabel => IsConnected ? "Disconnect" : "Connect";
+    public bool IsConnecting => State is "Connecting" or "Reconnecting";
+    public string ConnectLabel => IsConnected ? "Disconnect" : (IsConnecting ? "Cancel" : "Connect");
+    public string StatusText => State switch
+    {
+        "Connected" => "Protected",
+        "Connecting" => "Connecting…",
+        "Reconnecting" => "Reconnecting…",
+        "Disconnecting" => "Disconnecting…",
+        "Blocked" => "Blocked (kill switch)",
+        "Failed" => "Connection failed",
+        _ => "Not connected",
+    };
+
+    public string Elapsed => IsConnected
+        ? (DateTimeOffset.Now - _connectedSince) is var t ? $"{(int)t.TotalHours:00}:{t.Minutes:00}:{t.Seconds:00}" : "00:00:00"
+        : "00:00:00";
 
     private string _exitIp = "—";
     public string ExitIp { get => _exitIp; set { _exitIp = value; OnPropertyChanged(); } }
@@ -38,8 +74,16 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private string _statusMessage = "";
     public string StatusMessage { get => _statusMessage; set { _statusMessage = value; OnPropertyChanged(); } }
 
+    private string _importPath = "";
+    public string ImportPath { get => _importPath; set { _importPath = value; OnPropertyChanged(); } }
+
     private double _updateProgress;
     public double UpdateProgress { get => _updateProgress; set { _updateProgress = value; OnPropertyChanged(); } }
+
+    private EndpointRow? _selectedEndpoint;
+    public EndpointRow? SelectedEndpoint { get => _selectedEndpoint; set { _selectedEndpoint = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasEndpoint)); } }
+    public bool HasEndpoint => SelectedEndpoint is not null;
+    public string EndpointLabel => SelectedEndpoint?.Name ?? "No server selected";
 
     public ObservableCollection<EndpointRow> Locations { get; } = new();
     public ObservableCollection<string> Diagnostics { get; } = new();
@@ -48,18 +92,53 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public ICommand RefreshCommand { get; }
     public ICommand UpdateCommand { get; }
     public ICommand UninstallCommand { get; }
-
-    public MainViewModel()
-    {
-        ConnectCommand = new RelayCommand(async () => await ToggleConnectAsync());
-        RefreshCommand = new RelayCommand(async () => await RefreshAsync());
-        UpdateCommand = new RelayCommand(async () => await CheckUpdateAsync());
-        UninstallCommand = new RelayCommand(async () => await UninstallAsync());
-    }
+    public ICommand ImportCommand { get; }
+    public ICommand SelectEndpointCommand { get; }
 
     public async Task InitialiseAsync()
     {
+        LoadEndpoints();
         await RefreshAsync();
+    }
+
+    /// <summary>Reads endpoints from the shared profile store.</summary>
+    public void LoadEndpoints()
+    {
+        Locations.Clear();
+        foreach (var e in _profiles.List())
+            Locations.Add(new EndpointRow(e.Id, e.DisplayName, e.Country, e.City, e.Protocol.ToString(), e.Host));
+        if (SelectedEndpoint is null && Locations.Count > 0)
+            SelectedEndpoint = Locations[0];
+        OnPropertyChanged(nameof(EndpointLabel));
+    }
+
+    public async Task ImportFromPathAsync(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) { StatusMessage = "Choose a WireGuard .conf file first."; return; }
+        try
+        {
+            var text = File.ReadAllText(path);
+            // Validate locally first for an immediate, clear error.
+            var cfg = WireGuardConfigParser.Parse(text);
+            // The service stores the profile and the DPAPI-protected private key.
+            var resp = await _client.SendAsync(new IpcRequest(IpcCommands.ImportConfig,
+                new() { ["config"] = text }));
+            if (!resp.Ok) { StatusMessage = $"Import failed: {resp.Message}"; return; }
+            StatusMessage = $"Imported {cfg.Endpoint.DisplayName} ({cfg.Endpoint.Host}:{cfg.Endpoint.Port})";
+            LoadEndpoints();
+            SelectedEndpoint = Locations.FirstOrDefault(l => l.Id == cfg.Endpoint.Id);
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Import failed: {ex.Message}";
+        }
+    }
+
+    private Task SelectEndpointsAsync()
+    {
+        if (SelectedEndpoint is not null)
+            StatusMessage = $"Selected {SelectedEndpoint.Name}";
+        return Task.CompletedTask;
     }
 
     public async Task RefreshAsync()
@@ -69,10 +148,13 @@ public sealed class MainViewModel : INotifyPropertyChanged
         {
             ServiceState = "not reachable";
             StatusMessage = status.Message;
+            State = "Disconnected";
             return;
         }
         ServiceState = "running";
+        var prev = State;
         State = status.State ?? "Disconnected";
+        if (State == "Connected" && prev != "Connected") _connectedSince = DateTimeOffset.Now;
         ExitIp = status.ExitIp ?? "—";
         KillSwitch = status.Data is { } d && d.TryGetProperty("killSwitch", out var ks) ? (ks.GetBoolean() ? "engaged" : "off") : "unknown";
     }
@@ -121,7 +203,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }
 
-public sealed record EndpointRow(string Name, string Country, string City, string Protocol);
+public sealed record EndpointRow(string Id, string Name, string Country, string City, string Protocol, string Host);
 
 /// <summary>Minimal async relay command.</summary>
 public sealed class RelayCommand : ICommand
@@ -135,7 +217,7 @@ public sealed class RelayCommand : ICommand
         if (_running) return;
         _running = true;
         try { await _execute(); }
-        finally { _running = false; }
+        finally { _running = false; CanExecuteChanged?.Invoke(this, EventArgs.Empty); }
     }
-    public event EventHandler? CanExecuteChanged { add { } remove { } }
+    public event EventHandler? CanExecuteChanged;
 }
