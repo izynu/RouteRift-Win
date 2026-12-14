@@ -10,6 +10,7 @@ HERE = Path(__file__).parent
 NAV = [
     ("index.html", "Home"),
     ("features.html", "Features"),
+    ("screenshots.html", "Screenshots"),
     ("download.html", "Download"),
     ("documentation.html", "Docs"),
     ("installation.html", "Install"),
@@ -123,6 +124,17 @@ PAGES["features.html"] = ("Features", "Every feature, and an honest status for e
   <div class="card"><h3>Multi-hop</h3><p>Chained routing through two servers.</p><span class="tag plan">Planned</span></div>
   <div class="card"><h3>Tor over VPN</h3><p>Route Tor through the tunnel.</p><span class="tag plan">Planned</span></div>
   <div class="card"><h3>Per-app split tunnel</h3><p>Choose applications rather than prefixes.</p><span class="tag plan">Planned</span></div>
+</div>
+""")
+
+PAGES["screenshots.html"] = ("Screenshots", "Genuine captures of the running RouteFit application.", """
+<p>Every image below is a real capture of the actual WPF application rendered on Windows 11, not a mockup.</p>
+<figure class="shot-wide"><img src="assets/screenshots/dashboard.png" alt="RouteFit dashboard" loading="lazy"><figcaption>Dashboard: connection state, exit IP, kill switch, live timer.</figcaption></figure>
+<div class="grid grid-2" style="margin-top:1rem">
+<figure class="shot"><img src="assets/screenshots/locations.png" alt="Locations and WireGuard import" loading="lazy"><figcaption>Locations: import a WireGuard configuration.</figcaption></figure>
+<figure class="shot"><img src="assets/screenshots/security.png" alt="Security and kill switch" loading="lazy"><figcaption>Security: fail-closed kill switch.</figcaption></figure>
+<figure class="shot"><img src="assets/screenshots/diagnostics.png" alt="Diagnostics" loading="lazy"><figcaption>Diagnostics: PASS/WARN/FAIL/SKIP.</figcaption></figure>
+<figure class="shot"><img src="assets/screenshots/settings.png" alt="Settings and updates" loading="lazy"><figcaption>Settings: updates and uninstall.</figcaption></figure>
 </div>
 """)
 

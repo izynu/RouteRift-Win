@@ -44,6 +44,25 @@ for Kali Linux) but is an independent Windows application, not a port.
 - **In-app uninstall** that removes the service, firewall rules, tunnels,
   settings and shortcuts, and nothing else.
 
+## Screenshots
+
+Genuine captures of the running application (rendered from the actual WPF window
+on Windows 11, not mockups).
+
+<p align="center">
+  <img src="docs/screenshots/dashboard.png" alt="RouteFit dashboard" width="820">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/locations.png" alt="RouteFit locations and import" width="404">
+  <img src="docs/screenshots/security.png" alt="RouteFit security and kill switch" width="404">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/diagnostics.png" alt="RouteFit diagnostics" width="404">
+  <img src="docs/screenshots/settings.png" alt="RouteFit settings and updates" width="404">
+</p>
+
 ## Architecture
 
 ```

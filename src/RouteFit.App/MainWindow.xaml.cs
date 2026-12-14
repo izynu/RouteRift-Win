@@ -11,6 +11,17 @@ public partial class MainWindow : Window
         InitializeComponent();
     }
 
+    /// <summary>Programmatic page switch (used by screenshot rendering).</summary>
+    public void SelectPage(string page)
+    {
+        var map = new System.Collections.Generic.Dictionary<string, RadioButton?>
+        {
+            ["Dashboard"] = NavDashboard, ["Locations"] = NavLocations,
+            ["Security"] = NavSecurity, ["Settings"] = NavSettings, ["Diagnostics"] = NavDiagnostics,
+        };
+        if (map.TryGetValue(page, out var btn) && btn is not null) btn.IsChecked = true;
+    }
+
     /// <summary>Simple page switcher driven by the left rail radio buttons.</summary>
     private void OnNav(object sender, RoutedEventArgs e)
     {

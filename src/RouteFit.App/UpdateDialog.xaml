@@ -25,7 +25,7 @@
             </StackPanel>
 
             <StackPanel DockPanel.Dock="Bottom" Margin="0,16,0,0">
-                <ProgressBar Height="6" Value="{Binding UpdateProgressPct}" Maximum="100" Margin="0,0,0,12"
+                <ProgressBar Height="6" Value="{Binding UpdateProgressPct, Mode=OneWay}" Maximum="100" Margin="0,0,0,12"
                              Background="{StaticResource SurfaceRaisedBrush}" Foreground="{StaticResource RoseBrush}" BorderThickness="0"/>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button Content="Remind me later" Style="{StaticResource SecondaryButton}" Click="OnLater" Margin="0,0,8,0"/>
