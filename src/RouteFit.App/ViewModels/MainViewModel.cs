@@ -32,6 +32,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
         UninstallCommand = new RelayCommand(async () => await UninstallAsync());
         ImportCommand = new RelayCommand(async () => await ImportFromPathAsync(_importPath));
         SelectEndpointCommand = new RelayCommand(async () => await SelectEndpointsAsync());
+        SignInCommand = new RelayCommand(async () => await SignInAsync());
+        ConnectViaBackendCommand = new RelayCommand(async () => await ConnectViaBackendAsync());
         _tick.Tick += (_, _) => { if (IsConnected) OnPropertyChanged(nameof(Elapsed)); };
         _tick.Start();
     }
@@ -76,6 +78,21 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public string StatusMessage { get => _statusMessage; set { _statusMessage = value; OnPropertyChanged(); } }
 
     private string _importPath = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+
+    // Account / backend sign-in
+    private string _accountEmail = "";
+    public string AccountEmail { get => _accountEmail; set { _accountEmail = value; OnPropertyChanged(); } }
+    private string _accountPassword = "";
+    public string AccountPassword { get => _accountPassword; set { _accountPassword = value; OnPropertyChanged(); } }
+    private string _backendUrl = "https://api.routefit.example";
+    public string BackendUrl { get => _backendUrl; set { _backendUrl = value; OnPropertyChanged(); } }
+    private bool _signedIn;
+    public bool SignedIn { get => _signedIn; set { _signedIn = value; OnPropertyChanged(); OnPropertyChanged(nameof(AccountLabel)); } }
+    public string AccountLabel => _signedIn ? AccountEmail : "Not signed in";
+    private string? _sessionRefresh;
+    private string? _devicePrivateKey;
+    public ICommand SignInCommand { get; }
+    public ICommand ConnectViaBackendCommand { get; }
     public string ImportPath { get => _importPath; set { _importPath = value; OnPropertyChanged(); } }
 
     private double _updateProgress;
@@ -113,6 +130,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     public async Task InitialiseAsync()
     {
+        var st = new SettingsStore().Load();
+        BackendUrl = st.BackendUrl; AccountEmail = st.AccountEmail ?? "";
         LoadEndpoints();
         await RefreshAsync();
     }
@@ -133,6 +152,58 @@ public sealed class MainViewModel : INotifyPropertyChanged
             StatusMessage = $"Could not read profiles: {ex.Message}";
         }
         OnPropertyChanged(nameof(EndpointLabel));
+    }
+
+    /// <summary>Register with the backend, then sign in and provision a config.</summary>
+    public async Task SignInAsync()
+    {
+        if (string.IsNullOrWhiteSpace(AccountEmail) || string.IsNullOrWhiteSpace(AccountPassword))
+        { StatusMessage = "Enter email and password first."; return; }
+        try
+        {
+            StatusMessage = "Signing in…";
+            var client = new BackendClient(BackendUrl);
+            // Key is generated locally; only the public key leaves the device.
+            var (priv, pub) = WireGuardKeys.GenerateKeyPair();
+            _devicePrivateKey = priv;
+            BackendClient.Session session;
+            try { session = await client.LoginAsync(AccountEmail, AccountPassword, pub, Environment.MachineName); }
+            catch (BackendException ex) when (ex.Message.Contains("401"))
+            {
+                // Try registering, then log in.
+                await client.RegisterAsync(AccountEmail, AccountPassword);
+                session = await client.LoginAsync(AccountEmail, AccountPassword, pub, Environment.MachineName);
+            }
+            _sessionRefresh = session.RefreshToken;
+            SignedIn = true;
+            var store = new SettingsStore(); store.Save(store.Load() with { AccountEmail = AccountEmail, BackendUrl = BackendUrl });
+            StatusMessage = $"Signed in as {AccountEmail}.";
+        }
+        catch (Exception ex) { StatusMessage = $"Sign-in failed: {ex.Message}"; }
+    }
+
+    /// <summary>Provision a server from the backend and connect through the service.</summary>
+    public async Task ConnectViaBackendAsync()
+    {
+        if (!SignedIn || _devicePrivateKey is null) { StatusMessage = "Sign in first."; return; }
+        try
+        {
+            StatusMessage = "Provisioning from RouteFit…";
+            var client = new BackendClient(BackendUrl);
+            // Re-login with the SAME device public key registered at sign-in, so the
+            // backend reuses this device rather than creating a new one.
+            var session = await client.LoginAsync(AccountEmail, AccountPassword, WireGuardKeys.DerivePublicKey(_devicePrivateKey), Environment.MachineName);
+            var cfg = await client.ProvisionAsync(null);
+            var wgConfig = BackendClient.BuildWireGuardConfig(cfg, _devicePrivateKey);
+            // Hand the provisioned config to the privileged service, which stores the key and connects.
+            var resp = await _client.SendAsync(new IpcRequest(IpcCommands.ImportConfig, new() { ["config"] = wgConfig }));
+            if (!resp.Ok) { StatusMessage = $"Provision failed: {resp.Message}"; return; }
+            var conn = await _client.ConnectAsync();
+            StatusMessage = conn.Message;
+            await RefreshAsync();
+            _ = session;
+        }
+        catch (Exception ex) { StatusMessage = $"Connect failed: {ex.Message}"; }
     }
 
     public async Task ImportFromPathAsync(string path)

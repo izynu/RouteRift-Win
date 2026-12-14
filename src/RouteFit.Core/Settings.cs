@@ -42,6 +42,8 @@ public sealed record AppSettings(
     string[]? SplitTunnelInclude = null,
     string[]? SplitTunnelExclude = null,
     string? SkippedUpdateVersion = null,
+    string BackendUrl = "https://api.routefit.example",
+    string? AccountEmail = null,
     bool AutoCheckUpdates = true,
     string UpdateChannel = "stable")
 {
