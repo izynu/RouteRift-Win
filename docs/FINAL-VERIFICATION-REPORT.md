@@ -65,3 +65,31 @@ runtime-verified. They must be exercised on Windows CI / a Windows VM.
 - Windows runtime verification of networking (WFP, tunnel, routes, DNS).
 - Code signing certificate (binaries are currently unsigned; documented).
 - Legal entity/details for Terms (owner-supplied). Custom domain (owner-supplied).
+
+## Windows runtime verification (real Windows 11 x64, via SSH)
+Environment: Microsoft Windows NT 10.0.26300.0, AMD64, Windows 11 Home, .NET 8.0.428, Administrator.
+
+Verified on real Windows (not mocked):
+- Binaries build and run: `routefit version` -> RouteFit 1.2.0; WPF `RouteFit.exe`
+  launches and stays alive.
+- Service installs and starts (fixed a real SCM 1053 bug by hosting the IPC loop
+  as a BackgroundService). `Get-Service RouteFitService` = Running.
+- IPC end-to-end: `routefit status` returns State=Disconnected, exit 0 (fixed a
+  pipe-lifetime bug where the handler raced `using var server`).
+- Diagnostics run correctly and honestly, including a genuine IPv6 leak FAIL
+  detected on the host, DNS/exit-IP SKIP while tunnel down.
+- Kill switch (F1) enforcement PROVEN: EnableKillSwitchAsync installed 4 real
+  Windows Firewall rules in the RouteFit group; VerifyAsync confirmed them;
+  DisableKillSwitchAsync removed them and left 0 RouteFit rules. No unrelated
+  rules touched.
+- Config import end-to-end: a valid WireGuard .conf imported via IPC -> profile
+  persisted to %ProgramData%\RouteFit\profiles.json; DPAPI key written to
+  state\keys\<id>.key (262 bytes, encrypted). `locations` returns it.
+- Honest connect failure: connecting to an unreachable endpoint returns
+  "cannot reach VPN endpoint", exit 1, State stays Disconnected, no tunnel
+  service created (no fake success).
+
+Still requiring a REAL VPN server to verify end-to-end: an actual WireGuard
+handshake, traffic routing through the tunnel, exit-IP change confirmation, and
+DNS restoration after a live connect. The code path is exercised to the point of
+endpoint reachability; a reachable server is the only remaining input.

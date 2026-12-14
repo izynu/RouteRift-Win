@@ -34,7 +34,10 @@ public sealed class IpcServer
             catch (OperationCanceledException) { break; }
             catch (Exception) { await Task.Delay(200, ct); continue; }
 
-            _ = HandleClientAsync(server, ct); // one client at a time; short-lived
+            // Await the handler so the pipe stays alive for the whole exchange.
+            // Requests are short; one client at a time is sufficient and simpler
+            // to reason about than a detached task racing pipe disposal.
+            await HandleClientAsync(server, ct);
         }
     }
 
