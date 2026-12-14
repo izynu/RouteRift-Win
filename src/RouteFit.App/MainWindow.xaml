@@ -153,7 +153,10 @@
                                         <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"/>
                                         <TextBlock Text="{Binding Host}" FontFamily="{StaticResource MonoFont}" FontSize="12" Foreground="{StaticResource MutedBrush}"/>
                                     </StackPanel>
-                                    <TextBlock Grid.Column="1" Text="{Binding Protocol}" Style="{StaticResource Key}" VerticalAlignment="Center"/>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Protocol}" Style="{StaticResource Key}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                        <Button Content="Delete" Style="{StaticResource DangerButton}" Padding="10,4" Click="OnDeleteEndpoint" Tag="{Binding Id}"/>
+                                    </StackPanel>
                                 </Grid>
                             </DataTemplate>
                         </ListBox.ItemTemplate>

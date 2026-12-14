@@ -14,6 +14,7 @@ public static class IpcCommands
     public const string SetKillSwitch = "set-killswitch";
     public const string SetEndpoint = "set-endpoint";
     public const string ImportConfig = "import-config";
+    public const string DeleteEndpoint = "delete-endpoint";
     public const string Shutdown = "shutdown";
 }
 

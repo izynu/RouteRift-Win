@@ -49,6 +49,18 @@ public partial class App : Application
             return;
         }
 
+        // First-run setup wizard.
+        try
+        {
+            if (!vm.SettingsSetupComplete)
+            {
+                var wizard = new SetupWizard(vm) { Owner = window };
+                wizard.ShowDialog();
+                vm.MarkSetupComplete();
+            }
+        }
+        catch { /* wizard failure must not block the app */ }
+
         _ = Dispatcher.InvokeAsync(async () =>
         {
             await Task.Delay(TimeSpan.FromSeconds(4));

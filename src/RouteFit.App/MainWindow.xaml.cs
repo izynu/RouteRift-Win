@@ -11,6 +11,16 @@ public partial class MainWindow : Window
         InitializeComponent();
     }
 
+    private async void OnDeleteEndpoint(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not string id) return;
+        if (DataContext is not RouteFit.App.ViewModels.MainViewModel vm) return;
+        var name = vm.Locations.FirstOrDefault(l => l.Id == id)?.Name ?? "this connection";
+        if (MessageBox.Show($"Delete {name}? Its saved private key will be removed from this device.",
+                "Delete connection", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        await vm.DeleteEndpointAsync(id);
+    }
+
     /// <summary>Programmatic page switch (used by screenshot rendering).</summary>
     public void SelectPage(string page)
     {

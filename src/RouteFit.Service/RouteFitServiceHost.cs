@@ -57,6 +57,7 @@ public sealed class RouteFitServiceHost : IDisposable
                 IpcCommands.SetKillSwitch => SetKillSwitch(req),
                 IpcCommands.SetEndpoint => SetEndpoint(req),
                 IpcCommands.ImportConfig => ImportConfig(req),
+                IpcCommands.DeleteEndpoint => DeleteEndpoint(req),
                 IpcCommands.Shutdown => IpcResponse.Success("shutting down"),
                 _ => IpcResponse.Error($"unknown command: {req.Command}"),
             };
@@ -148,16 +149,32 @@ public sealed class RouteFitServiceHost : IDisposable
         try
         {
             var cfg = WireGuardConfigParser.Parse(text);
+            var existed = _profiles.List().Any(e => e.Id == cfg.Endpoint.Id);
             _profiles.AddOrUpdate(cfg.Endpoint);
             _keys.Save(cfg.Endpoint.Id, cfg.PrivateKey);
             _settings.Save(_settings.Load() with { SelectedEndpointId = cfg.Endpoint.Id });
-            return IpcResponse.Success($"imported {cfg.Endpoint.DisplayName}",
-                data: new { id = cfg.Endpoint.Id, name = cfg.Endpoint.DisplayName, host = cfg.Endpoint.Host });
+            // Never silently replace: tell the caller it was updated, not new.
+            var verb = existed ? "updated" : "imported";
+            return IpcResponse.Success($"{verb} {cfg.Endpoint.DisplayName}",
+                data: new { id = cfg.Endpoint.Id, name = cfg.Endpoint.DisplayName, host = cfg.Endpoint.Host, isNew = !existed });
         }
         catch (Exception ex)
         {
             return IpcResponse.Error($"invalid configuration: {ex.Message}");
         }
+    }
+
+    private IpcResponse DeleteEndpoint(IpcRequest req)
+    {
+        var id = req.Args?.GetValueOrDefault("id");
+        if (string.IsNullOrWhiteSpace(id)) return IpcResponse.Error("missing endpoint id");
+        var exists = _profiles.List().Any(e => e.Id == id);
+        if (!exists) return IpcResponse.Error("unknown endpoint");
+        _profiles.Remove(id);
+        _keys.Delete(id);
+        var s = _settings.Load();
+        if (s.SelectedEndpointId == id) _settings.Save(s with { SelectedEndpointId = null });
+        return IpcResponse.Success("deleted");
     }
 
     private IpcResponse SetKillSwitch(IpcRequest req)

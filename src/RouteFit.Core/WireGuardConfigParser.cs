@@ -72,7 +72,10 @@ public static class WireGuardConfigParser
         int? mtu = int.TryParse(mtuText, out var m) ? m : null;
 
         var ep = new VpnEndpoint(
-            Id: id ?? Guid.NewGuid().ToString("N"),
+            // Deterministic id from host:port + peer public key + interface address so
+            // re-importing the SAME config is idempotent (duplicate detection) and a
+            // changed config for the same endpoint replaces that record.
+            Id: id ?? StableId(host, port, pub, address),
             DisplayName: displayName ?? DeriveName(host),
             Country: "",
             City: "",
@@ -105,6 +108,14 @@ public static class WireGuardConfigParser
         if (!int.TryParse(endpoint[(at + 1)..], out var port) || port is < 1 or > 65535)
             throw new FormatException($"Endpoint '{endpoint}' has an invalid port");
         return (host, port);
+    }
+
+    /// <summary>Stable short id derived from the endpoint identity and peer key.</summary>
+    private static string StableId(string host, int port, string publicKey, string? address)
+    {
+        var basis = $"{host.ToLowerInvariant()}:{port}|{publicKey}|{address ?? ""}";
+        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(basis));
+        return Convert.ToHexString(hash)[..16].ToLowerInvariant();
     }
 
     private static string DeriveName(string host)

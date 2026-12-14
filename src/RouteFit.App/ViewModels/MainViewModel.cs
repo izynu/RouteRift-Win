@@ -288,6 +288,31 @@ public sealed class MainViewModel : INotifyPropertyChanged
         return Task.CompletedTask;
     }
 
+    /// <summary>Imports configuration text via the service; returns the raw IPC result.</summary>
+    public bool SettingsSetupComplete => new SettingsStore().Load().SetupComplete;
+
+    public void MarkSetupComplete()
+    {
+        var st = new SettingsStore();
+        st.Save(st.Load() with { SetupComplete = true });
+        LoadEndpoints();
+    }
+
+    public async Task<IpcResponse> ImportConfigTextAsync(string text)
+    {
+        var resp = await _client.SendAsync(new IpcRequest(IpcCommands.ImportConfig, new() { ["config"] = text }));
+        if (resp.Ok) { LoadEndpoints(); }
+        return resp;
+    }
+
+    /// <summary>Deletes a saved connection (profile + key) through the service.</summary>
+    public async Task<bool> DeleteEndpointAsync(string id)
+    {
+        var resp = await _client.SendAsync(new IpcRequest(IpcCommands.DeleteEndpoint, new() { ["id"] = id }));
+        if (resp.Ok) LoadEndpoints();
+        return resp.Ok;
+    }
+
     public async Task ImportFromPathAsync(string path)
     {
         if (string.IsNullOrWhiteSpace(path)) { StatusMessage = "Choose a WireGuard .conf file first."; return; }

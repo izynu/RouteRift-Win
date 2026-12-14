@@ -44,6 +44,7 @@ public sealed record AppSettings(
     string? SkippedUpdateVersion = null,
     string BackendUrl = "https://api.routefit.example",
     string? AccountEmail = null,
+    bool SetupComplete = false,
     bool AutoCheckUpdates = true,
     string UpdateChannel = "stable")
 {
