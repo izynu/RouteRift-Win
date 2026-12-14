@@ -74,7 +74,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private string _statusMessage = "";
     public string StatusMessage { get => _statusMessage; set { _statusMessage = value; OnPropertyChanged(); } }
 
-    private string _importPath = "";
+    private string _importPath = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
     public string ImportPath { get => _importPath; set { _importPath = value; OnPropertyChanged(); } }
 
     private double _updateProgress;
@@ -104,11 +104,18 @@ public sealed class MainViewModel : INotifyPropertyChanged
     /// <summary>Reads endpoints from the shared profile store.</summary>
     public void LoadEndpoints()
     {
-        Locations.Clear();
-        foreach (var e in _profiles.List())
-            Locations.Add(new EndpointRow(e.Id, e.DisplayName, e.Country, e.City, e.Protocol.ToString(), e.Host));
-        if (SelectedEndpoint is null && Locations.Count > 0)
-            SelectedEndpoint = Locations[0];
+        try
+        {
+            Locations.Clear();
+            foreach (var e in _profiles.List())
+                Locations.Add(new EndpointRow(e.Id, e.DisplayName, e.Country, e.City, e.Protocol.ToString(), e.Host));
+            if (SelectedEndpoint is null && Locations.Count > 0)
+                SelectedEndpoint = Locations[0];
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not read profiles: {ex.Message}";
+        }
         OnPropertyChanged(nameof(EndpointLabel));
     }
 
