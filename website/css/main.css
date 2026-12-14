@@ -83,11 +83,11 @@ section { padding: 3.2rem 0; }
 .card { padding: 1.4rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
 .card h3 { margin: 0 0 0.4rem; font-size: 1.03rem; }
 .card p { color: var(--muted); margin: 0; font-size: 0.92rem; }
-.card .tag { display: inline-block; font-family: var(--mono); font-size: 0.68rem; padding: 0.1rem 0.5rem; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--muted); margin-top: 0.7rem; }
+.card .tag { display: inline-block; font-family: var(--mono); font-size: 0.68rem; padding: 0.1rem 0.5rem; border-radius: 6px; border: 1px solid var(--line-strong); color: var(--muted); margin-top: 0.7rem; }
 .card .tag.done { color: var(--green); border-color: color-mix(in srgb, var(--green) 40%, transparent); }
 .card .tag.plan { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 40%, transparent); }
 
-.pill { display: inline-flex; align-items: center; gap: 0.35rem; font-family: var(--mono); font-size: 0.73rem; padding: 0.18rem 0.6rem; border-radius: 999px; border: 1px solid var(--line-strong); }
+.pill { display: inline-flex; align-items: center; gap: 0.35rem; font-family: var(--mono); font-size: 0.73rem; padding: 0.18rem 0.6rem; border-radius: 6px; border: 1px solid var(--line-strong); }
 .pill.ok { color: var(--green); border-color: color-mix(in srgb, var(--green) 40%, transparent); }
 .pill.warn { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 40%, transparent); }
 
